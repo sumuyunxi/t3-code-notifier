@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title data-en="T3 Code Notifier · Setup guide">T3 Code Notifier · 使用指南</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page: light-dark(#f7f8f5, #141716);
+      --paper: light-dark(#fff, #1c211f);
+      --text: light-dark(#172620, #edf3ef);
+      --muted: light-dark(#4f6158, #b2c2b8);
+      --line: light-dark(#d4ddd5, #3b4840);
+      --soft: light-dark(#eef3ee, #242e28);
+      --accent: light-dark(#215d48, #97d9b9);
+      --on-accent: light-dark(#fff, #11291f);
+      --preview: light-dark(#eaf0e9, #202b25);
+      --preview-line: light-dark(#d7e2d8, #314238);
+      --terminal: light-dark(#172b24, #111a16);
+      --terminal-text: #e1f0e7;
+      --terminal-muted: #a5c2b3;
+      --shadow: light-dark(#24413112, #0004);
+      --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    h1, h2, h3, p { margin: 0; }
+    a { color: var(--accent); text-underline-offset: .23em; }
+    a:hover { text-decoration-thickness: 2px; }
+    button { font: inherit; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    code { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
+
+    .wrap { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
+    .topbar { border-bottom: 1px solid var(--line); }
+    .topbar-inner, .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px 24px;
+    }
+
+    .topbar-inner { min-height: 72px; }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-size: .88rem;
+      font-weight: 720;
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      display: grid;
+      flex: none;
+      width: 30px;
+      height: 30px;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--accent);
+      color: var(--on-accent);
+      font: 700 .85rem var(--mono);
+    }
+
+    .controls { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+    .control, .copy {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 5px 11px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--paper);
+      color: var(--text);
+      font-size: .78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .control:hover, .copy:hover { background: var(--soft); }
+    .language span { color: var(--muted); }
+    :root[lang="zh-CN"] .language [lang="zh-CN"],
+    :root[lang="en"] .language [lang="en"] { color: var(--accent); text-decoration: underline; }
+    .theme-icon { font-size: .97rem; line-height: 1; }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      align-items: start;
+      gap: clamp(28px, 6vw, 76px);
+      padding-block: clamp(44px, 7vw, 92px) 64px;
+    }
+
+    .hero-copy { padding-top: 7px; }
+    h1 {
+      font-size: clamp(3.2rem, 6.4vw, 5.5rem);
+      line-height: .99;
+      letter-spacing: -.075em;
+      font-weight: 770;
+    }
+
+    h1 span { display: block; color: var(--accent); }
+    h2 { font-size: clamp(1.54rem, 3vw, 2.15rem); line-height: 1.2; letter-spacing: -.025em; }
+    h3 { font-size: 1rem; line-height: 1.45; }
+    .lede { max-width: 31rem; margin-top: 20px; color: var(--muted); font-size: clamp(1rem, 2vw, 1.19rem); }
+
+    .pills { display: flex; flex-wrap: wrap; gap: 7px; margin: 18px 0 31px; padding: 0; list-style: none; }
+    .pills li {
+      padding: 3px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--paper);
+      color: var(--muted);
+      font-size: .74rem;
+      font-weight: 650;
+    }
+
+    .install-heading { margin-bottom: 10px; font-size: 1.25rem; }
+    .command { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+    .command-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px 8px 15px; }
+    .command pre {
+      margin: 0;
+      padding: 11px 15px 14px;
+      border-top: 1px solid var(--line);
+      background: var(--soft);
+      font: .84rem/1.65 var(--mono);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .command pre code { font-size: inherit; }
+    .terminal { border-color: var(--terminal); background: var(--terminal); color: var(--terminal-text); box-shadow: 0 9px 25px var(--shadow); }
+    .terminal .command-top { padding-block: 9px; color: var(--terminal-muted); }
+    .terminal-label { display: inline-flex; align-items: center; gap: 9px; font-size: .76rem; font-weight: 650; }
+    .terminal-label::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .terminal pre { padding-block: 15px 18px; border-color: #365247; background: transparent; }
+    .terminal .copy { border-color: #c0e5d2; background: #c0e5d2; color: #13291f; }
+    .terminal .copy:hover { background: #dcf3e7; }
+    .terminal .copy:focus-visible { outline-color: #c0e5d2; }
+    .install-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 20px; margin-top: 13px; font-size: .875rem; font-weight: 650; }
+    .install-links summary { color: var(--accent); cursor: pointer; }
+    .install-links details { flex: auto; min-width: 0; }
+    .install-links .command { margin-top: 10px; }
+    .requirements { margin-top: 15px; color: var(--muted); font-size: .83rem; }
+
+    .preview { min-width: 0; }
+    .preview-surface {
+      padding: clamp(18px, 3vw, 29px);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: var(--preview);
+      background-image: radial-gradient(var(--preview-line) 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+
+    .preview h2 { font-size: clamp(1.27rem, 2.6vw, 1.63rem); }
+    .preview-caption { margin: 5px 0 14px; color: var(--muted); font-size: .8rem; }
+    .notifications { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .notification {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      align-items: start;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      box-shadow: 0 3px 9px var(--shadow);
+    }
+
+    .notification-icon {
+      display: grid;
+      height: 28px;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--soft);
+      color: var(--accent);
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .notification-icon.fail { color: light-dark(#902e36, #f3a7ac); background: light-dark(#f9e9e9, #492e31); }
+    .notification-icon.approval { color: light-dark(#795012, #edc480); background: light-dark(#f8efdc, #443720); }
+    .notification-icon.input { color: light-dark(#38548c, #b3cbff); background: light-dark(#e9effa, #2a3850); }
+    .notification-title { display: block; font-size: .81rem; line-height: 1.4; overflow-wrap: anywhere; }
+    .notification time { color: var(--muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
+    .highlights { display: grid; gap: 5px; margin: 16px 0 0; padding-inline-start: 20px; color: var(--muted); font-size: .84rem; }
+    .highlights li::marker { color: var(--accent); }
+
+    .section { padding-block: 40px 48px; border-top: 1px solid var(--line); }
+    .section > h2 { margin-bottom: 20px; }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px;
+      padding: 5px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--soft);
+    }
+
+    .tab {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: center;
+      gap: 0 8px;
+      min-height: 48px;
+      padding: 7px 5px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      font-size: .9rem;
+      font-weight: 700;
+    }
+
+    .tab:hover, .tab[aria-selected="true"] { background: var(--paper); }
+    .tab[aria-selected="true"] { border-color: var(--line); color: var(--accent); box-shadow: 0 2px 6px var(--shadow); }
+    .tab small { color: var(--muted); font-size: .69rem; font-weight: 650; }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 13px 0 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: step;
+    }
+
+    .steps li {
+      padding: 17px;
+      counter-increment: step;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+    }
+
+    .steps h3 { display: flex; align-items: center; gap: 9px; }
+    .steps h3::before {
+      content: counter(step);
+      display: grid;
+      flex: none;
+      width: 24px;
+      height: 24px;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--soft);
+      color: var(--accent);
+      font: 700 .75rem var(--mono);
+    }
+
+    .steps p { margin-top: 9px; color: var(--muted); font-size: .87rem; }
+    .setup-result { margin-top: 14px; color: var(--muted); font-size: .87rem; }
+    .command-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .accordion { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--paper); }
+    .accordion details + details { border-top: 1px solid var(--line); }
+    .accordion summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+      padding: 14px 17px;
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    .accordion summary:hover { background: var(--soft); }
+    .accordion summary:focus-visible { outline-offset: -4px; }
+    .accordion summary::-webkit-details-marker { display: none; }
+    .accordion summary::after { content: ""; width: 10px; height: 10px; flex: none; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); }
+    .accordion details[open] summary::after { transform: rotate(225deg) translate(-2px, -1px); }
+    .answer { padding: 1px 17px 17px; color: var(--muted); font-size: .9rem; }
+    .answer ol { margin: 10px 0; padding-inline-start: 23px; }
+    .answer li + li, .answer p + p { margin-top: 6px; }
+    .answer .command { max-width: 360px; margin-block: 12px; }
+    .answer .rule { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; background: var(--soft); }
+
+    .footer { border-top: 1px solid var(--line); }
+    .footer-inner { flex-wrap: wrap; min-height: 80px; padding-block: 16px; color: var(--muted); font-size: .85rem; }
+    .footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+    .clipboard-buffer { position: fixed; inset: 0 auto auto 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; font-size: 16px; }
+
+    @media (max-width: 850px) {
+      .wrap { width: min(680px, calc(100% - 48px)); }
+      .hero { grid-template-columns: minmax(0, 1fr); gap: 29px; padding-bottom: 37px; }
+      .hero-copy { padding: 0; }
+      h1 { font-size: clamp(3.15rem, 9vw, 4.75rem); }
+      h1 span { display: inline; }
+    }
+
+    @media (max-width: 560px) {
+      .wrap { width: calc(100% - 32px); }
+      .topbar-inner { min-height: 62px; gap: 8px; }
+      .brand { gap: 6px; font-size: .77rem; }
+      .brand-mark { width: 26px; height: 26px; }
+      .controls { gap: 4px; }
+      .control { padding-inline: 8px; }
+      .hero { padding-top: 32px; }
+      h1 span { display: block; }
+      .section { padding-block: 29px 34px; }
+      .steps, .command-grid { grid-template-columns: minmax(0, 1fr); }
+      .tab { display: grid; align-content: center; }
+      .copy, .control { min-height: 44px; }
+    }
+
+    @media (max-width: 355px) {
+      .brand-name { display: none; }
+    }
+  </style>
+</head>
+<body id="top">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top" aria-label="T3 Code Notifier">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span class="brand-name">T3 Code Notifier</span>
+      </a>
+      <div class="controls">
+        <button class="control language" type="button" id="language" aria-label="切换到英语">
+          <span lang="zh-CN">中</span><span aria-hidden="true">/</span><span lang="en">EN</span>
+        </button>
+        <button class="control" type="button" id="theme" aria-label="主题：跟随系统。切换到浅色。">
+          <span class="theme-icon" aria-hidden="true">◐</span><span id="theme-label">跟随系统</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <section class="hero-copy" aria-labelledby="title">
+        <h1 id="title">T3 Code <span>Notifier</span></h1>
+        <p class="lede" data-en="Get notified on your phone when a main T3 Code conversation finishes, fails, or needs your attention.">T3 Code 主会话完成、失败或需要你处理时，手机会收到通知。</p>
+        <ul class="pills" role="list">
+          <li>macOS</li>
+          <li data-en="Zero Dependencies">Python 标准库零依赖</li>
+          <li data-en="Main Threads Only">仅主对话</li>
+          <li data-en="Privacy-First">隐私优先</li>
+        </ul>
+        <h2 class="install-heading" id="install" data-en="Quick install">快速安装</h2>
+        <div class="command terminal">
+          <div class="command-top">
+            <span class="terminal-label" data-en="macOS Terminal">macOS 终端</span>
+            <button class="copy" type="button" data-copy="install-command" data-copy-kind="install">复制安装命令</button>
+          </div>
+          <pre><code id="install-command">curl -fsSL https://raw.githubusercontent.com/sumuyunxi/t3-code-notifier/main/install.sh | bash</code></pre>
+        </div>
+        <div class="install-links">
+          <a href="https://github.com/sumuyunxi/t3-code-notifier" data-en="GitHub repository">GitHub 仓库</a>
+          <details>
+            <summary data-en="Install from a clone">克隆仓库安装</summary>
+            <div class="command">
+              <div class="command-top">
+                <span data-en="macOS Terminal">macOS 终端</span>
+                <button class="copy" type="button" data-copy="clone-command">复制</button>
+              </div>
+              <pre><code id="clone-command">git clone https://github.com/sumuyunxi/t3-code-notifier.git &amp;&amp; cd t3-code-notifier &amp;&amp; ./install.sh</code></pre>
+            </div>
+          </details>
+        </div>
+        <p class="requirements" data-en="Sign in to the macOS desktop, open T3 Code Beta on this Mac, and have Python 3.9+ with SQLite JSON support installed.">需要登录 macOS 桌面，在本机运行过 T3 Code Beta，并安装支持 SQLite JSON 函数的 Python 3.9 或更新版本。</p>
+      </section>
+
+      <section class="preview" aria-labelledby="preview-title">
+        <div class="preview-surface">
+          <h2 id="preview-title" data-en="iPhone notification preview">iPhone 通知预览</h2>
+          <p class="preview-caption" data-en="Examples translated for this guide. Live status labels are in Chinese.">示例包含状态、会话标题和本地时间。</p>
+          <ul class="notifications" role="list">
+            <li class="notification">
+              <span class="notification-icon" aria-hidden="true">✓</span>
+              <div>
+                <strong class="notification-title" data-en="T3 Code: Conversation completed - Update the settings page">T3 Code：对话已完成 - 更新设置页</strong>
+                <time datetime="2026-01-15T10:42:18">2026-01-15 10:42:18</time>
+              </div>
+            </li>
+            <li class="notification">
+              <span class="notification-icon fail" aria-hidden="true">×</span>
+              <div>
+                <strong class="notification-title" data-en="T3 Code: Run failed - Check deployment scripts">T3 Code：运行失败 - 检查部署脚本</strong>
+                <time datetime="2026-01-15T10:38:09">2026-01-15 10:38:09</time>
+              </div>
+            </li>
+            <li class="notification">
+              <span class="notification-icon approval" aria-hidden="true">!</span>
+              <div>
+                <strong class="notification-title" data-en="T3 Code: Waiting for your approval - Run the integration tests">T3 Code：等你审批 - 运行集成测试</strong>
+                <time datetime="2026-01-15T10:33:51">2026-01-15 10:33:51</time>
+              </div>
+            </li>
+            <li class="notification">
+              <span class="notification-icon input" aria-hidden="true">?</span>
+              <div>
+                <strong class="notification-title" data-en="T3 Code: Waiting for your reply or secret - Set up the staging environment">T3 Code：等你回答或填密钥 - 配置预发布环境</strong>
+                <time datetime="2026-01-15T10:29:04">2026-01-15 10:29:04</time>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <ul class="highlights">
+          <li data-en="Completion alerts wait for delegated agents and background tasks to settle.">完成通知会等子代理和后台任务都处理完毕再发送。</li>
+          <li data-en="Alerts cover main threads and ordinary forks. Subagent threads and side chats are filtered out.">只提醒主会话和普通分支会话，自动过滤子代理会话与侧聊。</li>
+          <li data-en="Conversation messages, code, and secrets entered in T3 Code stay on your Mac.">聊天内容、代码和在 T3 Code 中填写的密钥都留在 Mac 上。</li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="section" aria-labelledby="setup-title">
+      <h2 id="setup-title" data-en="Set up in three steps">三步完成配置</h2>
+      <div class="tabs" role="tablist" aria-label="推送渠道" data-aria-en="Notification channels">
+        <button class="tab" type="button" role="tab" id="tab-bark" aria-controls="panel-bark" aria-selected="true">
+          Bark <small data-en="Recommended for iPhone">iPhone 推荐</small>
+        </button>
+        <button class="tab" type="button" role="tab" id="tab-pushplus" aria-controls="panel-pushplus" aria-selected="false" tabindex="-1">
+          PushPlus <small data-en="Personal WeChat">个人微信</small>
+        </button>
+        <button class="tab" type="button" role="tab" id="tab-serverchan" aria-controls="panel-serverchan" aria-selected="false" tabindex="-1">
+          <span data-en="ServerChan">Server酱</span> <small data-en="WeChat / App">微信 / App</small>
+        </button>
+      </div>
+
+      <div role="tabpanel" id="panel-bark" aria-labelledby="tab-bark" tabindex="0">
+        <ol class="steps" role="list">
+          <li>
+            <h3 data-en="Install Bark">安装 Bark</h3>
+            <p><span data-en="On your iPhone, install Bark from the App Store, open it, and allow notifications.">在 iPhone 的 App Store 安装 Bark，打开应用并允许发送通知。</span> <a href="https://apps.apple.com/app/id1403753865" data-en="Open the App Store">打开 App Store</a></p>
+          </li>
+          <li>
+            <h3 data-en="Copy the example URL">复制示例链接</h3>
+            <p data-en="On Bark’s home screen, copy the example push URL. Setup also accepts a device key or a URL from a self-hosted Bark server.">在 Bark 首页复制示例推送链接。也可以使用设备密钥，或自建 Bark 服务的推送链接。</p>
+          </li>
+          <li>
+            <h3 data-en="Run the installer">运行安装命令</h3>
+            <p><span data-en="In Terminal on your Mac, ">在 Mac 的「终端」</span><a href="#install" data-en="run the one-line installer">运行一键安装命令</a><span data-en=". The installer opens ">。安装程序会自动进入 </span><code>--setup</code><span data-en=". Choose ">，选择 </span><code>bark</code><span data-en=" and paste the URL at the prompt."> 后按提示粘贴链接。</span></p>
+          </li>
+        </ol>
+      </div>
+
+      <div role="tabpanel" id="panel-pushplus" aria-labelledby="tab-pushplus" tabindex="0" hidden>
+        <ol class="steps" role="list">
+          <li>
+            <h3 data-en="Sign in and verify your identity">扫码登录并完成实名认证</h3>
+            <p><span data-en="Scan the sign-in QR code with WeChat and complete real-name verification in your account.">用微信扫描登录二维码，然后在个人中心完成实名认证。</span> <a href="https://www.pushplus.plus/" data-en="Open PushPlus">打开 PushPlus</a></p>
+          </li>
+          <li>
+            <h3 data-en="Copy your token">复制 Token</h3>
+            <p data-en="Open One-to-one Messages and copy your user token for personal WeChat notifications.">在「一对一消息」页面复制用户 Token，用于推送到个人微信。</p>
+          </li>
+          <li>
+            <h3 data-en="Run the installer">运行安装命令</h3>
+            <p><a href="#install" data-en="Run the one-line installer">运行一键安装命令</a><span data-en=" in Terminal on your Mac. Choose ">，在 Mac 终端选择 </span><code>pushplus</code><span data-en=" and paste your token at the prompt.">，按提示粘贴 Token。</span></p>
+          </li>
+        </ol>
+      </div>
+
+      <div role="tabpanel" id="panel-serverchan" aria-labelledby="tab-serverchan" tabindex="0" hidden>
+        <ol class="steps" role="list">
+          <li>
+            <h3 data-en="Choose WeChat or the app">选择微信或 App</h3>
+            <p><span data-en="For WeChat delivery, scan the QR code on the Turbo site with WeChat. For app delivery, register for SC3 and sign in to its app.">要接收微信通知，使用微信扫描 Turbo 网站上的登录二维码。要接收 App 通知，注册 SC3 并登录其 App。</span> <a href="https://sct.ftqq.com/">Turbo</a> · <a href="https://sc3.ft07.com/">SC3</a></p>
+          </li>
+          <li>
+            <h3 data-en="Copy the SendKey">复制 SendKey</h3>
+            <p><span data-en="Open the SendKey page on the site you chose and copy its key. Use Turbo’s key for WeChat and SC3’s key for its app.">在对应网站的「SendKey」页面复制密钥。微信用 Turbo 的 SendKey，App 用 SC3 的 SendKey。</span> <a href="https://sct.ftqq.com/docs/getting-started/sendkey/" data-en="SendKey instructions">获取说明</a></p>
+          </li>
+          <li>
+            <h3 data-en="Run the installer">运行安装命令</h3>
+            <p><a href="#install" data-en="Run the one-line installer">运行一键安装命令</a><span data-en=" in Terminal on your Mac. Choose ">，在 Mac 终端选择 </span><code>serverchan</code><span data-en=" and paste your SendKey at the prompt.">，按提示粘贴 SendKey。</span></p>
+          </li>
+        </ol>
+      </div>
+
+      <p class="setup-result" data-en="Credential entry is hidden. Once the provider accepts the test push, setup saves the credential locally and starts the macOS LaunchAgent. Check your phone for the test notification.">输入凭证时不会回显。推送服务接受测试通知后，安装程序会在本机保存凭证并启动 macOS LaunchAgent。请在手机上确认收到测试通知。</p>
+    </section>
+
+    <section class="section" aria-labelledby="commands-title">
+      <h2 id="commands-title" data-en="Daily management commands">日常管理命令</h2>
+      <div class="command-grid">
+        <article class="command">
+          <div class="command-top"><h3 data-en="Check status">查看状态</h3><button class="copy" type="button" data-copy="status-command">复制</button></div>
+          <pre><code id="status-command">python3 "$HOME/Library/Application Support/T3 Notifier/notifier.py" --status</code></pre>
+        </article>
+        <article class="command">
+          <div class="command-top"><h3 data-en="Send a test push">发送测试通知</h3><button class="copy" type="button" data-copy="test-command">复制</button></div>
+          <pre><code id="test-command">python3 "$HOME/Library/Application Support/T3 Notifier/notifier.py" --test</code></pre>
+        </article>
+        <article class="command">
+          <div class="command-top"><h3 data-en="Run setup again">重新配置</h3><button class="copy" type="button" data-copy="setup-command">复制</button></div>
+          <pre><code id="setup-command">python3 "$HOME/Library/Application Support/T3 Notifier/notifier.py" --setup</code></pre>
+        </article>
+        <article class="command">
+          <div class="command-top"><h3 data-en="Uninstall the LaunchAgent">卸载 LaunchAgent</h3><button class="copy" type="button" data-copy="uninstall-command">复制</button></div>
+          <pre><code id="uninstall-command">python3 "$HOME/Library/Application Support/T3 Notifier/notifier.py" --uninstall</code></pre>
+        </article>
+      </div>
+      <p class="setup-result" data-en="Uninstalling stops and removes the LaunchAgent. Configuration and notification history stay on your Mac.">卸载会停止并移除 LaunchAgent，本地配置和通知记录会保留。</p>
+    </section>
+
+    <section class="section" aria-labelledby="troubleshooting-title">
+      <h2 id="troubleshooting-title" data-en="Troubleshooting">常见问题</h2>
+      <div class="accordion">
+        <details>
+          <summary data-en="Bark TLS timeout with Clash Verge in TUN mode">Clash Verge 的 TUN 模式下，Bark 连接 TLS 超时</summary>
+          <div class="answer">
+            <p><span data-en="If TUN mode is sending Bark traffic through the proxy, add a direct rule for ">如果 TUN 模式把 Bark 流量交给了代理，可为 </span><code>api.day.app</code><span data-en="."> 添加直连规则。</span></p>
+            <ol>
+              <li data-en="In Clash Verge, open Profiles, right-click the active subscription, and choose Edit Rules.">在 Clash Verge 的「订阅」页面，右键当前订阅配置，选择「编辑规则」。</li>
+              <li data-en="Add the rule below to the prepend rules so it takes priority over broader matches. For a self-hosted Bark server, substitute its hostname.">将下方规则加入「前置规则」，使其优先于匹配范围更广的规则。使用自建 Bark 时，请换成自建服务的域名。</li>
+              <li><span data-en="Save and apply the profile, then run ">保存并应用配置，然后运行 </span><code>--test</code><span data-en=" with a saved Bark credential. If the first setup timed out, run "> 检查已保存的 Bark 凭证。如果首次配置时就超时，请重新运行 </span><code>--setup</code><span data-en=" again.">。</span></li>
+            </ol>
+            <div class="command rule">
+              <code id="bark-rule">DOMAIN,api.day.app,DIRECT</code>
+              <button class="copy" type="button" data-copy="bark-rule">复制</button>
+            </div>
+            <a href="https://www.clashverge.dev/guide/rules.html" data-en="Clash Verge rule documentation">Clash Verge 规则文档</a>
+          </div>
+        </details>
+
+        <details>
+          <summary data-en="PushPlus 905 · Real-name verification required">PushPlus 905 · 账户未进行实名认证</summary>
+          <div class="answer">
+            <p><a href="https://www.pushplus.plus/doc/function/verify.html" data-en="Complete real-name verification in PushPlus">在 PushPlus 账号中完成实名认证</a><span data-en=" and run setup again, or choose Bark in ">后重新配置，也可以在 </span><code>--setup</code><span data-en="."> 中切换到 Bark。</span></p>
+          </div>
+        </details>
+
+        <details>
+          <summary data-en="Notifications are missing">收不到通知</summary>
+          <div class="answer">
+            <p data-en="On iPhone, check notification permissions for Bark, WeChat, or the SC3 app in Settings → Notifications.">在 iPhone 的「设置 → 通知」里，检查 Bark、微信或 SC3 App 是否允许通知。</p>
+            <p><span data-en="On your Mac, run ">在 Mac 上运行 </span><code>--status</code><span data-en=" to check the provider and LaunchAgent, then check "> 查看推送渠道和 LaunchAgent 状态，再查看 </span><code>$HOME/Library/Application Support/T3 Notifier/notifier.log</code><span data-en=".">。</span></p>
+            <p><span data-en="Run ">运行 </span><code>--test</code><span data-en=" to check delivery. If it arrives, open T3 Code Beta on the same Mac and try a new conversation. The first poll records existing events as a baseline."> 检查推送是否送达。如果能收到测试通知，请在同一台 Mac 上打开 T3 Code Beta，用新会话测试。首次轮询会把已有事件记为基线。</span></p>
+          </div>
+        </details>
+
+        <details>
+          <summary data-en="Privacy and how it works">隐私与运行方式</summary>
+          <div class="answer">
+            <p data-en="The LaunchAgent polls T3 Code’s local SQLite database in strictly read-only mode, with a three-second interval by default. It writes its notification queue and history to a separate local database. T3 Code stays untouched.">LaunchAgent 以严格只读模式轮询 T3 Code 本机的 SQLite 数据库，默认间隔为 3 秒。通知队列和记录单独保存在通知工具自己的数据库中，T3 Code 不会被修改。</p>
+            <p data-en="Your push provider receives the status, conversation title, and local time, along with the credential needed for delivery. Use a conversation title you are comfortable sharing with that provider.">你选择的推送服务会收到通知状态、会话标题、本地时间，以及发送所需的推送凭证。请使用可以与该服务分享的会话标题。</p>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span>T3 Code Notifier</span>
+      <nav aria-label="项目链接" data-aria-en="Project links">
+        <a href="https://github.com/sumuyunxi/t3-code-notifier" data-en="GitHub repository">GitHub 仓库</a>
+        <a href="https://github.com/sumuyunxi/t3-code-notifier/blob/main/README.md" data-en="English README">英文 README</a>
+        <a href="https://github.com/sumuyunxi/t3-code-notifier/blob/main/README.zh-CN.md" data-en="Chinese README">中文 README</a>
+        <a href="https://github.com/sumuyunxi/t3-code-notifier/blob/main/LICENSE" data-en="MIT License">MIT 许可证</a>
+      </nav>
+    </div>
+  </footer>
+
+  <p id="copy-feedback" class="sr-only" role="status"></p>
+  <script>
+    const root = document.documentElement;
+    const languageButton = document.getElementById('language');
+    const themeButton = document.getElementById('theme');
+    const themeLabel = document.getElementById('theme-label');
+    const themeIcon = themeButton.querySelector('.theme-icon');
+    const copyFeedback = document.getElementById('copy-feedback');
+    const translations = [...document.querySelectorAll('[data-en], [data-aria-en]')].map(element => {
+      const attribute = element.hasAttribute('data-aria-en') ? 'aria-label' : null;
+      const original = attribute ? element.getAttribute(attribute) : element.textContent;
+      const english = attribute ? element.dataset.ariaEn : element.dataset.en;
+      return { element, attribute, original, english };
+    });
+    const copyLabels = {
+      'zh-CN': { copy: '复制', install: '复制安装命令', copied: '已复制', selected: '已选中，请手动复制' },
+      en: { copy: 'Copy', install: 'Copy install command', copied: 'Copied', selected: 'Selected. Copy manually.' }
+    };
+    const themes = ['system', 'light', 'dark'];
+    const themeLabels = {
+      'zh-CN': { system: '跟随系统', light: '浅色', dark: '深色' },
+      en: { system: 'System', light: 'Light', dark: 'Dark' }
+    };
+    const themeIcons = { system: '◐', light: '☀', dark: '☾' };
+    const copyButtons = [...document.querySelectorAll('[data-copy]')];
+    const copyTimers = new WeakMap();
+    let theme = 'system';
+    try {
+      const saved = localStorage.getItem('t3-notifier-guide-theme');
+      if (themes.includes(saved)) theme = saved;
+    } catch {
+      // The theme still works for this session when storage is unavailable.
+    }
+
+    function nextTheme() {
+      return themes[(themes.indexOf(theme) + 1) % themes.length];
+    }
+
+    function updateTheme() {
+      if (theme === 'system') delete root.dataset.theme;
+      else root.dataset.theme = theme;
+      const labels = themeLabels[root.lang];
+      themeLabel.textContent = labels[theme];
+      themeIcon.textContent = themeIcons[theme];
+      themeButton.setAttribute('aria-label', root.lang === 'en'
+        ? `Theme is ${labels[theme]}. Switch to ${labels[nextTheme()]}.`
+        : `主题：${labels[theme]}。切换到${labels[nextTheme()]}。`);
+    }
+
+    function updateCopyLabel(button) {
+      const label = button.dataset.feedback || button.dataset.copyKind || 'copy';
+      button.textContent = copyLabels[root.lang][label];
+    }
+
+    languageButton.addEventListener('click', () => {
+      root.lang = root.lang === 'en' ? 'zh-CN' : 'en';
+      const english = root.lang === 'en';
+      languageButton.setAttribute('aria-label', english ? 'Switch to Chinese' : '切换到英语');
+      for (const translation of translations) {
+        const { element, attribute, original, english: translated } = translation;
+        const value = english ? translated : original;
+        if (attribute) element.setAttribute(attribute, value);
+        else element.textContent = value;
+      }
+      copyButtons.forEach(updateCopyLabel);
+      copyFeedback.textContent = '';
+      updateTheme();
+    });
+
+    themeButton.addEventListener('click', () => {
+      theme = nextTheme();
+      try {
+        localStorage.setItem('t3-notifier-guide-theme', theme);
+      } catch {
+        // This can happen when opened from a local file or in private browsing.
+      }
+      updateTheme();
+    });
+    updateTheme();
+
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    function activateTab(selected) {
+      for (const tab of tabs) {
+        const active = tab === selected;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+      }
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => activateTab(tab));
+      tab.addEventListener('keydown', event => {
+        const destinations = {
+          ArrowRight: (index + 1) % tabs.length,
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          Home: 0,
+          End: tabs.length - 1
+        };
+        if (!Object.hasOwn(destinations, event.key)) return;
+        event.preventDefault();
+        const selected = tabs[destinations[event.key]];
+        activateTab(selected);
+        selected.focus();
+      });
+    });
+
+    function legacyCopy(value) {
+      const previousFocus = document.activeElement;
+      const textarea = document.createElement('textarea');
+      textarea.value = value;
+      textarea.readOnly = true;
+      textarea.className = 'clipboard-buffer';
+      document.body.append(textarea);
+      textarea.focus({ preventScroll: true });
+      textarea.select();
+      textarea.setSelectionRange(0, value.length);
+      try {
+        return document.execCommand('copy');
+      } catch {
+        return false;
+      } finally {
+        textarea.remove();
+        previousFocus?.focus({ preventScroll: true });
+      }
+    }
+
+    async function copyText(value) {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(value);
+          return true;
+        }
+      } catch {
+        // Some browsers reject Clipboard API writes from local files.
+      }
+      return legacyCopy(value);
+    }
+
+    for (const button of copyButtons) {
+      button.addEventListener('click', async () => {
+        const source = document.getElementById(button.dataset.copy);
+        const copied = await copyText(source.textContent);
+        if (!copied) {
+          const range = document.createRange();
+          range.selectNodeContents(source);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        clearTimeout(copyTimers.get(button));
+        const feedback = copied ? 'copied' : 'selected';
+        button.dataset.feedback = feedback;
+        updateCopyLabel(button);
+        copyFeedback.textContent = copyLabels[root.lang][feedback];
+        copyTimers.set(button, setTimeout(() => {
+          delete button.dataset.feedback;
+          updateCopyLabel(button);
+        }, 2400));
+      });
+    }
+  </script>
+</body>
+</html>

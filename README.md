@@ -2,6 +2,8 @@
 
 [中文文档](README.zh-CN.md)
 
+[Visual setup guide](https://sumuyunxi.github.io/t3-code-notifier/)
+
 Get a phone notification when a main T3 Code thread finishes, fails, or needs your attention. Completion alerts wait for delegated and background work to settle. The notifier also alerts on approval requests, questions, and prompts to enter a secret or link an environment.
 
 Alerts contain only the status, conversation title, and local time. The notifier reads the T3 Code database in read-only mode and leaves conversation messages and request contents on your Mac. Your chosen push service receives the alert, so use a title you are comfortable sharing with it.
