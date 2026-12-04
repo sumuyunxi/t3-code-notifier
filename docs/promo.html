@@ -1,0 +1,944 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="让手机替你盯屏。T3 Code 干完活、出错或需要你接手时，手机锁屏第一时间提醒。">
+  <title>让手机替你盯屏！｜T3 Code Notifier</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #20143a;
+      --muted: #5d516b;
+      --paper: #fcf9ff;
+      --purple: #5d29c4;
+      --dark-purple: #2c145d;
+      --measure: 1136px;
+      --gutter: clamp(18px, 4vw, 52px);
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.68 var(--sans); }
+    h1, h2, h3, p { margin: 0; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    button { font: inherit; cursor: pointer; }
+    a { color: inherit; }
+    :focus-visible { outline: 3px solid #1f80e5; outline-offset: 4px; }
+    .icon { display: inline-block; width: 1.15em; height: 1.15em; flex: none; vertical-align: middle; }
+    .defs { position: absolute; width: 0; height: 0; pointer-events: none; }
+    .wrap { width: min(var(--measure), calc(100% - 2 * var(--gutter))); margin-inline: auto; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .skip {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      z-index: 5;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: white;
+      transform: translateY(-150%);
+    }
+    .skip:focus { transform: none; }
+
+    .masthead { background: #fcf9ff; }
+    .masthead .wrap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 22px;
+      min-height: 66px;
+      padding-block: 10px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #28164c;
+      text-decoration: none;
+      font-size: 1rem;
+      font-weight: 850;
+      letter-spacing: -.035em;
+    }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 37px;
+      height: 37px;
+      border-radius: 13px;
+      background: linear-gradient(145deg, #9261ff, #4e1dc3);
+      box-shadow: 0 3px 7px #5420aa37, inset 0 1px 1px #ffffff90;
+      color: white;
+      font-size: 20px;
+    }
+    .masthead nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px 22px; }
+    .masthead nav a { color: #4a365f; font-size: .875rem; font-weight: 750; text-decoration: none; }
+    .masthead nav a:hover { color: #7135df; text-decoration: underline; text-underline-offset: 4px; }
+
+    .hero {
+      position: relative;
+      isolation: isolate;
+      overflow: clip;
+      color: white;
+      background:
+        radial-gradient(ellipse at 84% 4%, #a13eef 0%, transparent 48%),
+        radial-gradient(ellipse at 101% 76%, #f95c87 0%, transparent 49%),
+        radial-gradient(ellipse at 62% 104%, #4b5de9 0%, transparent 58%),
+        linear-gradient(119deg, #23124e 6%, #4c2098 52%, #691c9f 100%);
+    }
+    .hero::before {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: radial-gradient(circle, #e5ceff39 1px, transparent 1.4px) 0 0 / 24px 24px;
+      mask-image: linear-gradient(120deg, transparent 32%, black 100%);
+      content: "";
+      pointer-events: none;
+    }
+    .hero .wrap {
+      display: grid;
+      grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+      align-items: center;
+      gap: clamp(24px, 3vw, 44px);
+      padding-block: clamp(44px, 5.2vw, 72px) clamp(48px, 5.6vw, 78px);
+    }
+    .hero-copy { position: relative; z-index: 1; }
+    .eyebrow {
+      display: inline-flex;
+      max-width: 100%;
+      padding: 5px 13px;
+      border: 1px solid #e6bbff66;
+      border-radius: 999px;
+      background: #f4dbff22;
+      color: #fff5ff;
+      font-size: .875rem;
+      font-weight: 760;
+    }
+    .hero h1 {
+      margin-block: 20px 20px;
+      font-size: clamp(2.35rem, 5.25vw, 4.45rem);
+      font-weight: 900;
+      line-height: 1.14;
+      letter-spacing: -.065em;
+      text-wrap: balance;
+    }
+    .headline-line { display: block; }
+    .headline-accent {
+      color: #ffdfa6;
+      background: linear-gradient(95deg, #fff3a9 3%, #ffd1a1 53%, #ffaed5 94%);
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-description { max-width: 31rem; color: #fbf2ff; font-size: clamp(1rem, 1.45vw, 1.15rem); text-wrap: balance; }
+    .hero-description strong { color: white; }
+    .hero-actions, .footer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 26px; }
+    .button {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 46px;
+      max-width: 100%;
+      padding: 11px 17px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      font-size: .9375rem;
+      font-weight: 800;
+      line-height: 1.3;
+      text-align: center;
+      text-decoration: none;
+      transition: transform .2s ease, box-shadow .2s ease, background-color .2s ease;
+    }
+    .button:hover { transform: translateY(-2px); }
+    .button:active { transform: translateY(1px); }
+    .button--sun {
+      isolation: isolate;
+      overflow: hidden;
+      background: linear-gradient(110deg, #fff39b, #ffc366 68%, #ffa38a);
+      border-color: #fff1c6;
+      box-shadow: 0 7px 0 #2a115350, 0 14px 24px #21094646;
+      color: #32183c;
+    }
+    .button--sun::after {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(112deg, transparent 25%, #fff9d9e6 50%, transparent 75%);
+      content: "";
+      transform: translateX(-105%);
+      transition: transform .55s ease;
+    }
+    .button--sun:hover::after, .button--sun:focus-visible::after { transform: translateX(105%); }
+    .button--glass { border-color: #f3dcff65; background: #1d0c4133; color: white; }
+    .button--glass:hover { background: #1d0c4166; }
+    .hero :focus-visible, .closing :focus-visible { outline-color: #fff0a9; }
+
+    .demo { position: relative; min-width: 0; text-align: center; }
+    .demo-stage {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+      place-items: center;
+      padding: 3px 0 14px;
+    }
+    .orbit {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      z-index: -1;
+      pointer-events: none;
+    }
+    .float-bell {
+      position: absolute;
+      top: 16%;
+      right: 4%;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      width: clamp(45px, 6vw, 77px);
+      aspect-ratio: 1;
+      border: 1px solid #fff8d6;
+      border-radius: 28%;
+      background: linear-gradient(140deg, #fff6bb, #ffb657 67%, #ff8b88);
+      box-shadow: 0 13px 25px #26075174, inset 0 -3px 0 #b8476e3b;
+      color: #592e60;
+      font-size: clamp(23px, 3.6vw, 43px);
+      transform: rotate(13deg);
+      pointer-events: none;
+    }
+    .phone {
+      position: relative;
+      width: min(100%, 255px);
+      padding: 6px;
+      border: 1px solid #f0d4ff;
+      border-radius: 39px;
+      background: linear-gradient(145deg, #eccaff, #625280 24%, #191727 68%, #b79bca 100%);
+      box-shadow: 0 28px 46px -14px #17062bae, 0 3px 1px #392355, inset 0 0 2px 1px #202032;
+      transform: rotate(-5deg);
+    }
+    .phone::before, .phone::after {
+      position: absolute;
+      z-index: -1;
+      width: 3px;
+      border-radius: 5px;
+      background: #dfaef2;
+      content: "";
+    }
+    .phone::before { top: 79px; left: -3px; height: 26px; box-shadow: 0 34px #c69cd7; }
+    .phone::after { top: 103px; right: -3px; height: 41px; }
+    .phone-screen {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+      padding: 12px 10px 8px;
+      border: 2px solid #171526;
+      border-radius: 33px;
+      background:
+        radial-gradient(ellipse at 10% 7%, #9357d6, transparent 46%),
+        radial-gradient(ellipse at 98% 58%, #5344c3, transparent 64%),
+        linear-gradient(155deg, #3e1d74 17%, #17265c 68%, #244081 93%);
+    }
+    .phone-screen::before {
+      position: absolute;
+      top: 24%;
+      left: -31%;
+      width: 159%;
+      height: 41%;
+      border: 1px solid #a5ddff8c;
+      border-radius: 53%;
+      transform: rotate(-32deg);
+      box-shadow: 0 0 34px 13px #4accff53, inset 0 0 20px #9286ff8f, 0 0 0 22px #a0a0ff19;
+      content: "";
+      pointer-events: none;
+    }
+    .phone-status, .phone-time, .notifications, .phone-bottom { position: relative; }
+    .phone-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 7px 5px; }
+    .phone-status .icon { width: 31px; height: 12px; }
+    .carrier-dot { width: 7px; height: 7px; border-radius: 50%; background: #c1ffd1; box-shadow: 0 0 6px #76fda5; }
+    .island {
+      position: relative;
+      flex: none;
+      width: 69px;
+      height: 19px;
+      margin-left: 22px;
+      border-radius: 99px;
+      background: #14111e;
+      box-shadow: inset 0 1px 3px #020106;
+    }
+    .island::after { position: absolute; top: 5px; right: 6px; width: 8px; height: 8px; border: 2px solid #232035; border-radius: 50%; background: #414d76; content: ""; }
+    .phone-time { margin: 15px 0 10px; color: #fff8ff; }
+    .phone-time p { font-size: .75rem; font-weight: 700; }
+    .phone-time strong { display: block; font-size: 3.65rem; font-weight: 760; line-height: 1.02; letter-spacing: -.07em; font-variant-numeric: tabular-nums; }
+    .notifications { display: grid; gap: 6px; }
+    .notice {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 7px;
+      padding: 7px;
+      border: 1px solid #fff8;
+      border-radius: 12px;
+      background: #f3ecffdf;
+      box-shadow: 0 2px 5px #251a5540;
+      color: #2c2140;
+      text-align: left;
+    }
+    .notice.is-active { order: -1; border-color: white; background: #fff; box-shadow: 0 4px 13px #301f694b; animation: float-notice 3.8s ease-in-out infinite; }
+    .notice-app { display: flex; justify-content: space-between; color: #5f516f; font-size: .65rem; font-weight: 700; line-height: 1.2; }
+    .notice strong { display: block; margin-top: 2px; font-size: .7rem; font-weight: 850; line-height: 1.35; letter-spacing: -.02em; }
+    .notice-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--tint); color: var(--tone); font-size: 15px; }
+    .done { --tone: #155a42; --tint: #baf6d5; }
+    .approval { --tone: #784119; --tint: #ffdf9e; }
+    .reply { --tone: #26478a; --tint: #d0e9ff; }
+    .failed { --tone: #892c4b; --tint: #ffd1e0; }
+    .phone-bottom { display: grid; justify-items: center; gap: 7px; margin-top: 9px; }
+    .phone-tools { display: flex; justify-content: space-between; width: 100%; padding-inline: 10px; }
+    .phone-tool { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #130d365c; color: white; font-size: 12px; }
+    .home-bar { display: block; width: 78px; height: 3px; border-radius: 99px; background: #f3f1ff; }
+    @keyframes float-notice { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+
+    .demo-controls { position: relative; z-index: 2; margin-top: 10px; }
+    .demo-controls > p:first-child { margin-bottom: 8px; color: #fff8ff; font-size: .8125rem; font-weight: 730; }
+    .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 42px;
+      padding: 4px 9px;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      background: var(--tint);
+      color: var(--tone);
+      font-size: .8125rem;
+      font-weight: 820;
+      line-height: 1.2;
+      transition: transform .2s ease, box-shadow .2s ease;
+    }
+    .chip:hover { transform: translateY(-2px); }
+    .chip[aria-pressed="true"] { border-color: white; box-shadow: 0 0 0 2px #3c2169, 0 0 0 4px #fff9; }
+
+    .section { padding-block: clamp(54px, 6.5vw, 90px); }
+    .section-title {
+      margin-bottom: clamp(24px, 3vw, 35px);
+      font-size: clamp(2rem, 4.35vw, 3.45rem);
+      font-weight: 900;
+      line-height: 1.16;
+      letter-spacing: -.052em;
+      text-wrap: balance;
+    }
+    .pains .section-title { text-align: center; }
+    .pain-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
+    .pain-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      padding: clamp(17px, 2.45vw, 30px);
+      border: 1px solid var(--edge);
+      border-radius: 22px;
+      background: linear-gradient(140deg, #ffffff36, transparent 67%), var(--fill);
+      color: var(--text);
+    }
+    .pain-card--coral { --fill: #ffdadb; --edge: #f7b7c4; --text: #68243c; --badge: #fff1f1; }
+    .pain-card--amber { --fill: #ffe3a6; --edge: #efca82; --text: #603a21; --badge: #fff5d7; }
+    .pain-card--violet { --fill: #e4d5ff; --edge: #d1b9fb; --text: #492781; --badge: #f6efff; }
+    .pain-persona {
+      align-self: flex-start;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: var(--badge);
+      font-size: .8125rem;
+      font-weight: 820;
+    }
+    .pain-card h3 { font-size: clamp(1.2rem, 2.05vw, 1.65rem); font-weight: 890; line-height: 1.34; letter-spacing: -.03em; }
+    .pain-card > p:last-child { font-size: 1rem; }
+
+    .bridge {
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      overflow: clip;
+      margin-top: 20px;
+      padding: 18px 20px;
+      border-radius: 18px;
+      background: linear-gradient(105deg, #4521a1, #6626b5 57%, #982962);
+      color: white;
+      text-align: center;
+      font-size: clamp(1.04rem, 2.3vw, 1.65rem);
+      font-weight: 850;
+      line-height: 1.4;
+    }
+    .bridge .icon { color: #ffe28d; }
+    .bridge::before, .bridge::after {
+      position: absolute;
+      z-index: -1;
+      width: 184px;
+      height: 56px;
+      border: 1px solid #ffd7ee7d;
+      border-radius: 50%;
+      box-shadow: 0 0 0 11px #ffe2ff24, 0 0 0 21px #fff2ff17;
+      content: "";
+      pointer-events: none;
+    }
+    .bridge::before { left: -96px; transform: rotate(53deg); }
+    .bridge::after { right: -90px; transform: rotate(-44deg); }
+
+    .features {
+      border-block: 1px solid #e8dcfa;
+      background: radial-gradient(ellipse at 94% 8%, #f3e6ff, transparent 48%), #f7f1ff;
+    }
+    .feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+    .feature {
+      position: relative;
+      isolation: isolate;
+      overflow: clip;
+      display: grid;
+      align-content: start;
+      gap: 10px;
+      min-width: 0;
+      min-height: 201px;
+      padding: clamp(18px, 2.8vw, 32px);
+      border: 1px solid var(--edge);
+      border-radius: 24px;
+      background: linear-gradient(130deg, #ffffff58, transparent 77%), var(--fill);
+      color: var(--text);
+    }
+    .feature--green { --fill: #acf1d2; --edge: #8bdcb8; --text: #194d3b; --decor: #47ae86; }
+    .feature--orange { --fill: #ffd2a4; --edge: #f5b879; --text: #63351f; --decor: #e0914b; }
+    .feature--blue { --fill: #beeaff; --edge: #9edaf7; --text: #22436f; --decor: #569ada; }
+    .feature--purple { --fill: #e4d1ff; --edge: #d4b6ff; --text: #4c2a76; --decor: #a176de; }
+    .feature-icon { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid #fff; border-radius: 15px; background: #ffffffe0; font-size: 23px; }
+    .feature h3 { font-size: clamp(1.26rem, 2.35vw, 1.75rem); font-weight: 900; line-height: 1.25; letter-spacing: -.035em; }
+    .feature p { max-width: 29rem; }
+    .feature-decor {
+      position: absolute;
+      top: 9px;
+      right: 5px;
+      z-index: -1;
+      width: min(31%, 147px);
+      aspect-ratio: 1;
+      color: var(--decor);
+      opacity: .43;
+      pointer-events: none;
+    }
+
+    .setup { scroll-margin-top: 18px; }
+    .steps { display: grid; gap: 13px; margin: 0; padding: 0; list-style: none; }
+    .step {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: start;
+      gap: clamp(13px, 2.5vw, 25px);
+      padding: clamp(16px, 2.5vw, 25px);
+      border: 1px solid var(--step-border);
+      border-radius: 20px;
+      background: linear-gradient(104deg, var(--step-fill), #fff 76%);
+    }
+    .step--pink { --step-border: #e8d7f8; --step-fill: #f3e7ff; --step-gradient: linear-gradient(145deg, #b956d6, #663ac6); }
+    .step--blue { --step-border: #c9e5f7; --step-fill: #edf7ff; --step-gradient: linear-gradient(145deg, #168cb4, #374cc4); }
+    .step--mint { --step-border: #cdeadc; --step-fill: #eafaf1; --step-gradient: linear-gradient(145deg, #269b76, #176243); }
+    .step-number {
+      display: grid;
+      place-items: center;
+      width: clamp(36px, 4.5vw, 49px);
+      aspect-ratio: 1;
+      border-radius: 14px;
+      color: white;
+      background: var(--step-gradient);
+      font-size: clamp(1.1rem, 2.2vw, 1.55rem);
+      font-weight: 900;
+      line-height: 1;
+    }
+    .step h3 { margin-bottom: 4px; font-size: clamp(1.18rem, 2.1vw, 1.56rem); font-weight: 880; line-height: 1.32; letter-spacing: -.035em; }
+    .step p { color: var(--muted); }
+    .store, .tech-link { font-weight: 790; text-underline-offset: 4px; }
+    .store { display: inline-block; margin-top: 4px; color: #6532b0; }
+    .command {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px 12px;
+      min-width: 0;
+      margin-top: 12px;
+      padding: 9px 10px 9px 14px;
+      border: 1px solid #563793;
+      border-radius: 12px;
+      background: #251b42;
+      color: #eaf0ff;
+    }
+    .command code { font: .875rem/1.55 var(--mono); overflow-wrap: anywhere; user-select: all; }
+    .command .command-head { color: #a9f7da; }
+    .command .button { min-height: 42px; background: #d9ecff; color: #24214a; }
+    .command .button:hover { background: #f2f8ff; }
+    .setup-note { margin: 13px 0 0; color: var(--muted); font-size: .875rem; }
+    .tip { max-width: 50rem; margin-top: 18px; }
+    .tip summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #e1d4f4;
+      border-radius: 15px;
+      background: #f0e7ff;
+      color: #523586;
+      font-size: .875rem;
+      font-weight: 790;
+      line-height: 1.45;
+      cursor: pointer;
+      list-style: none;
+    }
+    .tip summary::-webkit-details-marker { display: none; }
+    .tip .chevron { margin-left: auto; transition: transform .2s ease; }
+    .tip[open] .chevron { transform: rotate(180deg); }
+    .tip-content { padding: 12px 0 0; color: var(--muted); font-size: .9375rem; }
+    .tip-content .command { width: fit-content; max-width: 100%; margin-top: 9px; }
+
+    .closing {
+      position: relative;
+      isolation: isolate;
+      overflow: clip;
+      padding: clamp(28px, 5vw, 61px);
+      border-radius: clamp(21px, 3vw, 34px);
+      background:
+        radial-gradient(ellipse at 95% 110%, #e94f8cbf, transparent 56%),
+        radial-gradient(ellipse at 87% 0%, #b168fdad, transparent 56%),
+        linear-gradient(119deg, #27134e, #6732be 76%, #974bb7);
+      color: white;
+    }
+    .closing-wrap { padding-bottom: clamp(32px, 5vw, 72px); }
+    .closing .section-title { position: relative; max-width: 39rem; margin-bottom: 0; }
+    .closing .section-title em { color: #ffdfa9; font-style: normal; }
+    .closing .footer-actions { position: relative; margin-top: 22px; }
+    .closing .tech-link { padding-block: 7px; font-size: .9375rem; }
+    .closing-art {
+      position: absolute;
+      right: 2%;
+      bottom: 0;
+      z-index: -1;
+      width: min(26%, 250px);
+      color: #ffcaa9;
+      opacity: .65;
+      transform: rotate(-13deg);
+      pointer-events: none;
+    }
+
+    .toast {
+      position: fixed;
+      right: max(14px, env(safe-area-inset-right));
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: max(14px, env(safe-area-inset-left));
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      max-width: calc(100% - 28px);
+      margin-inline: auto;
+      padding: 10px 15px;
+      border: 1px solid #78d5a9;
+      border-radius: 14px;
+      background: #153e32;
+      box-shadow: 0 7px 26px #201a4445;
+      color: white;
+      font-size: .9375rem;
+      font-weight: 750;
+    }
+    .toast[hidden] { display: none; }
+    .toast .icon { color: #9df9c4; }
+    .copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .copy-dialog {
+      width: min(31rem, calc(100% - 28px));
+      padding: 19px;
+      border: 1px solid #dfd2f7;
+      border-radius: 17px;
+      color: var(--ink);
+    }
+    .copy-dialog::backdrop { background: #20143a90; }
+    .copy-dialog h2 { font-size: 1.2rem; }
+    .copy-dialog textarea { display: block; width: 100%; margin-block: 12px; padding: 8px; border: 1px solid #9d83ca; border-radius: 8px; background: #f7f1ff; font: .875rem/1.5 var(--mono); }
+    .copy-dialog .button { background: var(--dark-purple); color: white; }
+
+    @media (min-width: 950px) {
+      .float-bell { right: 9%; }
+    }
+    @media (max-width: 850px) {
+      .hero .wrap { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+      .hero h1 { font-size: clamp(2.3rem, 5.56vw, 3rem); }
+      .phone { width: min(100%, 236px); }
+      .phone-time strong { font-size: 3.2rem; }
+      .float-bell { right: 0; }
+      .chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 250px); margin-inline: auto; gap: 9px; }
+      .closing-art { opacity: .4; }
+    }
+    @media (max-width: 660px) {
+      .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: 30px; padding-top: 36px; }
+      .hero h1 { margin-block: 16px; font-size: clamp(2.15rem, 10.4vw, 3.5rem); }
+      .hero-actions { margin-top: 20px; }
+      .demo { width: min(100%, 410px); justify-self: center; }
+      .demo-stage { padding-bottom: 12px; }
+      .float-bell { right: 9%; }
+      .pain-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      .feature-grid { gap: 10px; }
+      .closing-art { right: 3%; bottom: 3%; width: 36%; opacity: .35; }
+    }
+    @media (max-width: 475px) {
+      .masthead .wrap { min-height: 58px; }
+      .masthead nav { gap: 4px 10px; }
+      .masthead nav a { font-size: .8rem; }
+      .brand { font-size: .9rem; gap: 7px; }
+      .brand-mark { width: 32px; height: 32px; border-radius: 10px; font-size: 17px; }
+      .hero-description { line-height: 1.57; }
+      .hero-actions { gap: 8px; }
+      .hero-actions .button { min-height: 44px; padding-inline: 9px; font-size: .8125rem; }
+      .feature-grid { grid-template-columns: minmax(0, 1fr); }
+      .feature { min-height: 0; }
+      .feature-decor { right: 15px; max-width: 100px; }
+      .step .command { grid-template-columns: minmax(0, 1fr); }
+      .step .command .button { justify-self: start; }
+      .footer-actions { gap: 9px 13px; }
+      .closing .button { font-size: .875rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+    }
+    @media (forced-colors: active) {
+      .headline-accent { color: CanvasText; -webkit-text-fill-color: CanvasText; }
+      .chip[aria-pressed="true"] { outline: 2px solid Highlight; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="icon-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8m-8 12a2.3 2.3 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-copy" viewBox="0 0 24 24"><path d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M10.3 4.8a2 2 0 0 1 3.4 0l7 12.1a2 2 0 0 1-1.7 3H5a2 2 0 0 1-1.7-3zM12 9v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="16.7" r="1" fill="currentColor"/></symbol>
+      <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M7 4h10a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4h-6l-5 3v-3.1A4 4 0 0 1 3 13V8a4 4 0 0 1 4-4zm1 6h8m-8 3h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
+      <symbol id="icon-spark" viewBox="0 0 24 24"><path d="M11 2c.6 5.2 2.7 7.4 8 8-5.3.7-7.4 2.8-8 8-.7-5.2-2.8-7.3-8-8 5.2-.6 7.3-2.8 8-8zm7 12c.3 2.5 1.5 3.7 4 4-2.5.3-3.7 1.5-4 4-.3-2.5-1.5-3.7-4-4 2.5-.3 3.7-1.5 4-4z" fill="currentColor"/></symbol>
+      <symbol id="icon-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 4-3.1 7.1-8 9-4.9-1.9-8-5-8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-12h-8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-camera" viewBox="0 0 24 24"><path d="M4 7h4l2-2h4l2 2h4v12H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+      <symbol id="icon-torch" viewBox="0 0 24 24"><path d="M8 7h8l-2 4v8h-4v-8zm0-3h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+      <symbol id="icon-signal" viewBox="0 0 38 14"><path d="M2 11V9m4 2V7m4 4V5m4 6V3m5 2c2.5-2 5.5-2 8 0m-6 3c1.4-1.2 2.6-1.2 4 0m-2 3h.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="29" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor"/><path d="M30.5 5.5H34v4h-3.5zM37 6v3" fill="currentColor" stroke="currentColor" stroke-width=".7"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="masthead">
+    <div class="wrap">
+      <a class="brand" href="#main"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#icon-bell"/></svg></span>T3 Code Notifier</a>
+      <nav aria-label="页面导航">
+        <a href="#features">功能亮点</a>
+        <a href="#setup">安装指南</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-copy">
+          <p class="eyebrow">🔥 T3 Code 用户的摸鱼神器 · 免费开源</p>
+          <h1 id="hero-title">
+            <span class="headline-line">别再死盯屏幕</span>
+            <span class="headline-line">等 AI 跑完了，</span>
+            <span class="headline-line headline-accent">让手机替你盯屏！</span>
+          </h1>
+          <p class="hero-description">装上 <strong>T3 Code Notifier</strong>，AI 干完活、卡住报错、还是等你点「同意」，你的 iPhone 锁屏第一时间响。放心去倒咖啡、刷手机、开会，绝不白等一分钟！</p>
+          <div class="hero-actions">
+            <button class="button button--sun" type="button" data-copy="install-command"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg><span>一键复制安装命令（1 分钟装好）</span></button>
+            <a class="button button--glass" href="#setup">看看 3 步怎么用 ↓</a>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo-stage" role="group" aria-label="iPhone 锁屏示意">
+            <svg class="orbit" viewBox="0 0 460 435" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="orbit-gradient" x1="70" y1="335" x2="414" y2="94" gradientUnits="userSpaceOnUse"><stop stop-color="#7afaf7"/><stop offset=".45" stop-color="#ba9dff"/><stop offset=".8" stop-color="#ffb0ef"/><stop offset="1" stop-color="#ffde96"/></linearGradient>
+                <radialGradient id="orbit-glow"><stop stop-color="#ebb0ff" stop-opacity=".72"/><stop offset="1" stop-color="#d164ff" stop-opacity="0"/></radialGradient>
+              </defs>
+              <ellipse cx="238" cy="215" rx="227" ry="190" fill="url(#orbit-glow)"/>
+              <g transform="rotate(-27 230 220)" stroke="url(#orbit-gradient)">
+                <ellipse cx="230" cy="220" rx="210" ry="103" stroke-width="31" opacity=".13"/>
+                <ellipse cx="230" cy="220" rx="210" ry="103" stroke-width="8" opacity=".35"/>
+                <ellipse cx="230" cy="220" rx="210" ry="103" stroke-width="2"/>
+                <ellipse cx="230" cy="220" rx="223" ry="117" stroke-width="1" stroke-dasharray="2 7" opacity=".77"/>
+              </g>
+              <path d="M65 79c1.6 12 7.1 17.5 19 19-11.9 1.6-17.4 7.1-19 19-1.5-11.9-7-17.4-19-19 12-1.5 17.5-7 19-19z" fill="#fff0b7"/>
+              <path d="M381 321c1.3 10.3 5.7 14.7 16 16-10.3 1.3-14.7 5.7-16 16-1.3-10.3-5.7-14.7-16-16 10.3-1.3 14.7-5.7 16-16z" fill="#b5fff1"/>
+              <path d="M100 350c.7 5.8 3.2 8.3 9 9-5.8.7-8.3 3.2-9 9-.7-5.8-3.2-8.3-9-9 5.8-.7 8.3-3.2 9-9z" fill="#fbc3f9"/>
+              <circle cx="71" cy="277" r="5" fill="#8dfefa"/><circle cx="388" cy="69" r="4" fill="#ffe49b"/><circle cx="350" cy="385" r="3" fill="#ffb5d4"/>
+            </svg>
+            <span class="float-bell" aria-hidden="true"><svg class="icon"><use href="#icon-bell"/></svg></span>
+            <div class="phone">
+              <div class="phone-screen">
+                <div class="phone-status" aria-hidden="true"><span class="carrier-dot"></span><span class="island"></span><svg class="icon"><use href="#icon-signal"/></svg></div>
+                <div class="phone-time" aria-hidden="true"><p>6 月 18 日　星期四</p><strong>09:41</strong></div>
+                <div class="notifications" id="notification-stack">
+                  <div class="notice done is-active" id="notice-done"><span class="notice-icon"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg></span><div><span class="notice-app"><span>Bark</span><span data-notice-time>刚刚</span></span><strong>T3 Code：对话已完成</strong></div></div>
+                  <div class="notice approval" id="notice-approval"><span class="notice-icon"><svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg></span><div><span class="notice-app"><span>Bark</span><span data-notice-time>稍早</span></span><strong>T3 Code：等你审批</strong></div></div>
+                  <div class="notice reply" id="notice-reply"><span class="notice-icon"><svg class="icon" aria-hidden="true"><use href="#icon-chat"/></svg></span><div><span class="notice-app"><span>Bark</span><span data-notice-time>稍早</span></span><strong>T3 Code：等你回答或填密钥</strong></div></div>
+                  <div class="notice failed" id="notice-failed"><span class="notice-icon"><svg class="icon" aria-hidden="true"><use href="#icon-cross"/></svg></span><div><span class="notice-app"><span>Bark</span><span data-notice-time>稍早</span></span><strong>T3 Code：运行失败</strong></div></div>
+                </div>
+                <div class="phone-bottom" aria-hidden="true">
+                  <div class="phone-tools"><span class="phone-tool"><svg class="icon"><use href="#icon-torch"/></svg></span><span class="phone-tool"><svg class="icon"><use href="#icon-camera"/></svg></span></div>
+                  <span class="home-bar"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-controls">
+            <p id="demo-label">点一下，看看手机会收到什么</p>
+            <div class="chips" role="group" aria-labelledby="demo-label">
+              <button class="chip done" type="button" aria-pressed="true" aria-controls="notification-stack" data-notice="done">✅ 任务完成</button>
+              <button class="chip approval" type="button" aria-pressed="false" aria-controls="notification-stack" data-notice="approval">⚠️ 需要审批</button>
+              <button class="chip reply" type="button" aria-pressed="false" aria-controls="notification-stack" data-notice="reply">💬 等你回答</button>
+              <button class="chip failed" type="button" aria-pressed="false" aria-controls="notification-stack" data-notice="failed">❌ 运行中断</button>
+            </div>
+            <p id="demo-announcement" class="sr-only" role="status"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section pains" aria-labelledby="pains-title">
+      <div class="wrap">
+        <h2 id="pains-title" class="section-title">你是不是也经常这样？</h2>
+        <div class="pain-grid">
+          <article class="pain-card pain-card--coral">
+            <p class="pain-persona">😰 焦虑切屏党</p>
+            <h3>隔 10 秒就切回 T3 Code 看一眼？</h3>
+            <p>让 AI 写个大功能，心里总惦记着跑完没，刷个手机都刷不踏实。</p>
+          </article>
+          <article class="pain-card pain-card--amber">
+            <p class="pain-persona">☕ 咖啡白等党</p>
+            <h3>去接杯水回来，它早就卡在「等你点同意」？</h3>
+            <p>以为它在疯狂干活，结果第 1 分钟就弹出审批框，白白干等半小时。</p>
+          </article>
+          <article class="pain-card pain-card--violet">
+            <p class="pain-persona">🤯 消息轰炸党</p>
+            <h3>后台子任务一堆，到底算不算真做完？</h3>
+            <p>动不动就假完成、乱弹窗，真正需要你接手时反而错过。</p>
+          </article>
+        </div>
+        <p class="bridge"><span>现在，只用 1 个免费小工具，这些问题全消失</span><svg class="icon" aria-hidden="true"><use href="#icon-spark"/></svg></p>
+      </div>
+    </section>
+
+    <section class="section features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 class="section-title" id="features-title">4 大真香亮点</h2>
+        <div class="feature-grid">
+          <article class="feature feature--green">
+            <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg></span>
+            <svg class="feature-decor" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="72" cy="51" r="25" stroke="currentColor"/><circle cx="72" cy="51" r="35" stroke="currentColor" stroke-dasharray="2 5"/><circle cx="72" cy="51" r="43" stroke="currentColor"/><path d="m59 51 9 9 17-18" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="35" cy="29" r="4" fill="currentColor"/></svg>
+            <h3>只报真正做完，绝不乱催</h3>
+            <p>自动过滤后台子任务，等所有活彻底收尾才发一次通知。</p>
+          </article>
+          <article class="feature feature--orange">
+            <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#icon-bell"/></svg></span>
+            <svg class="feature-decor" viewBox="0 0 120 120" fill="none" aria-hidden="true"><path d="M18 89c9-36 24-55 82-64M25 98c9-34 34-49 79-58M40 103c10-27 31-39 68-44" stroke="currentColor"/><path d="M80 16c1.4 11 6 15.6 17 17-11 1.4-15.6 6-17 17-1.4-11-6-15.6-17-17 11-1.4 15.6-6 17-17z" fill="currentColor"/><circle cx="43" cy="47" r="4" fill="currentColor"/></svg>
+            <h3>四种关键时刻，一个不漏</h3>
+            <p>完成、出错、等你审批、等你回答或填密钥，手机第一时间提醒。</p>
+          </article>
+          <article class="feature feature--blue">
+            <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg></span>
+            <svg class="feature-decor" viewBox="0 0 120 120" fill="none" aria-hidden="true"><path d="m67 17 32 12v26c0 19-15 30-32 38-17-8-32-19-32-38V29z" stroke="currentColor" stroke-width="1.8"/><path d="m67 30 21 8v17c0 13-9 21-21 26-12-5-21-13-21-26V38z" stroke="currentColor"/><path d="m57 52 7 7 12-13" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="26" cy="42" r="4" fill="currentColor"/><circle cx="103" cy="69" r="3" fill="currentColor"/></svg>
+            <h3>只发关键信息，隐私拉满</h3>
+            <p>通知只包含状态、标题和时间。聊天正文、代码和密钥都留在你的 Mac 上。</p>
+          </article>
+          <article class="feature feature--purple">
+            <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#icon-bolt"/></svg></span>
+            <svg class="feature-decor" viewBox="0 0 120 120" fill="none" aria-hidden="true"><path d="m70 17-33 46h24l-5 30 37-47H67z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m25 49 13-10m42 46 17-13m-75 4 8-6m58-36 11-8" stroke="currentColor" stroke-linecap="round"/><path d="M102 45c.6 5 3 7.4 8 8-5 .6-7.4 3-8 8-.6-5-3-7.4-8-8 5-.6 7.4-3 8-8z" fill="currentColor"/></svg>
+            <h3>轻量上手，不改原软件</h3>
+            <p>用 Mac 上已有的运行环境，无需额外安装组件。登录后自动启动，随时一键卸载。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section setup wrap" id="setup" aria-labelledby="setup-title">
+      <h2 class="section-title" id="setup-title">3 步立刻上车</h2>
+      <ol class="steps" role="list">
+        <li class="step step--pink">
+          <span class="step-number" aria-hidden="true">1</span>
+          <div>
+            <h3>手机装一个 Bark</h3>
+            <p>用 iPhone 免费下载 Bark，打开后允许通知，复制首页的推送链接。Bark 免注册、免实名、不限条数。也支持用 PushPlus 或 Server酱收微信提醒。</p>
+            <a class="store" href="https://apps.apple.com/app/id1403753865">在 App Store 下载 Bark</a>
+          </div>
+        </li>
+        <li class="step step--blue">
+          <span class="step-number" aria-hidden="true">2</span>
+          <div>
+            <h3>Mac 粘贴 1 行命令</h3>
+            <p>打开「终端」，粘贴命令并回车。按提示选 Bark、粘贴推送链接，收到测试通知后，工具就会在登录 Mac 时自动启动。</p>
+            <div class="command">
+              <code id="install-command"><span class="command-head">curl -fsSL</span> https://raw.githubusercontent.com/sumuyunxi/t3-code-notifier/main/install.sh | <span class="command-head">bash</span></code>
+              <button class="button" type="button" data-copy="install-command" aria-label="复制安装命令"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>复制</button>
+            </div>
+          </div>
+        </li>
+        <li class="step step--mint">
+          <span class="step-number" aria-hidden="true">3</span>
+          <div>
+            <h3>锁屏坐等收提醒</h3>
+            <p>以后跑任务只管去忙别的，手机一响再回来验收！</p>
+          </div>
+        </li>
+      </ol>
+      <p class="setup-note">安装前，请先在这台 Mac 上打开过 T3 Code Beta，并确认已安装 Python 3.9 或更新版本。</p>
+      <details class="tip">
+        <summary><svg class="icon" aria-hidden="true"><use href="#icon-bolt"/></svg><span>用 Clash Verge 代理连不上 Bark？点这里看 10 秒解决方法</span><svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+        <div class="tip-content">
+          <p>把这行规则加到 Clash Verge 当前配置里，放在匹配范围更广的规则前，让 Bark 直接连接。</p>
+          <div class="command">
+            <code id="bark-rule">DOMAIN,api.day.app,DIRECT</code>
+            <button class="button" type="button" data-copy="bark-rule" aria-label="复制 Bark 直连规则"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>复制</button>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="closing-wrap wrap">
+    <div class="closing">
+      <svg class="closing-art" viewBox="0 0 240 210" fill="none" aria-hidden="true">
+        <ellipse cx="122" cy="177" rx="96" ry="17" stroke="currentColor" stroke-width="2"/>
+        <path d="M48 92h125v41c0 23-19 42-42 42H90c-23 0-42-19-42-42zm125 12h12c30 0 25 44-9 44h-9" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M76 80c-18-23 17-29 5-48m28 45c-16-20 20-30 5-60m29 63c-17-23 16-27 7-45" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <path d="M202 59c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11zM43 44c1.3 10 5.6 14 15 15-9.4 1-13.7 5-15 15-1.3-10-5.6-14-15-15 9.4-1 13.7-5 15-15z" fill="currentColor"/>
+      </svg>
+      <h2 class="section-title">把盯屏的时间，<br><em>还给生活和咖啡 ☕</em></h2>
+      <div class="footer-actions">
+        <button class="button button--sun" type="button" data-copy="install-command"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>一键复制安装命令</button>
+        <a class="button button--glass" href="https://github.com/sumuyunxi/t3-code-notifier">去 GitHub 看源码</a>
+        <a class="tech-link" href="./index.html">查看完整技术说明书 →</a>
+      </div>
+    </div>
+  </footer>
+
+  <p id="copy-announcement" class="sr-only" role="status"></p>
+  <div class="toast" id="copy-toast" aria-hidden="true" hidden><svg class="icon"><use href="#icon-check"/></svg><span></span></div>
+  <dialog class="copy-dialog" id="copy-dialog" aria-labelledby="copy-dialog-title">
+    <form method="dialog">
+      <h2 id="copy-dialog-title">手动复制</h2>
+      <p>内容已选中，按下复制快捷键即可。</p>
+      <textarea aria-label="待复制内容" readonly rows="3"></textarea>
+      <button class="button">关闭</button>
+    </form>
+  </dialog>
+
+  <script>
+    const chips = Array.from(document.querySelectorAll('[data-notice]'));
+    const notices = Array.from(document.querySelectorAll('.notice'));
+    const demoAnnouncement = document.querySelector('#demo-announcement');
+
+    for (const chip of chips) {
+      chip.addEventListener('click', () => {
+        const selected = document.getElementById('notice-' + chip.dataset.notice);
+        for (const option of chips) {
+          option.setAttribute('aria-pressed', String(option === chip));
+        }
+        for (const notice of notices) {
+          const active = notice === selected;
+          notice.classList.toggle('is-active', active);
+          notice.querySelector('[data-notice-time]').textContent = active ? '刚刚' : '稍早';
+        }
+        demoAnnouncement.textContent = '锁屏预览：' + selected.querySelector('strong').textContent;
+      });
+    }
+
+    const toast = document.querySelector('#copy-toast');
+    const copyAnnouncement = document.querySelector('#copy-announcement');
+    const copyDialog = document.querySelector('#copy-dialog');
+    const manualCopyField = copyDialog.querySelector('textarea');
+    let toastTimer;
+
+    function showCopied(message) {
+      clearTimeout(toastTimer);
+      toast.querySelector('span').textContent = message;
+      copyAnnouncement.textContent = message;
+      toast.hidden = false;
+      toastTimer = setTimeout(() => {
+        toast.hidden = true;
+        copyAnnouncement.textContent = '';
+      }, 3400);
+    }
+
+    async function copyText(value) {
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(value);
+          return true;
+        } catch {
+          // 某些浏览器会限制本地文件访问剪贴板，继续尝试兼容方式。
+        }
+      }
+
+      const previousFocus = document.activeElement;
+      const buffer = document.createElement('textarea');
+      buffer.className = 'copy-buffer';
+      buffer.value = value;
+      buffer.readOnly = true;
+      buffer.tabIndex = -1;
+      document.body.append(buffer);
+      buffer.focus({ preventScroll: true });
+      buffer.select();
+      buffer.setSelectionRange(0, value.length);
+      try {
+        return document.execCommand('copy');
+      } catch {
+        return false;
+      } finally {
+        buffer.remove();
+        previousFocus?.focus({ preventScroll: true });
+      }
+    }
+
+    for (const button of document.querySelectorAll('[data-copy]')) {
+      button.addEventListener('click', async () => {
+        const source = document.getElementById(button.dataset.copy);
+        const value = source.textContent.trim();
+        if (await copyText(value)) {
+          showCopied(source.id === 'install-command'
+            ? '已复制！去 Mac 终端粘贴回车即可'
+            : '已复制！去 Clash Verge 粘贴这行规则即可');
+          return;
+        }
+        manualCopyField.value = value;
+        copyDialog.showModal();
+        manualCopyField.focus();
+        manualCopyField.select();
+      });
+    }
+  </script>
+</body>
+</html>
