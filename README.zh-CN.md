@@ -43,12 +43,17 @@ T3 Code 主会话完成、失败或需要你处理时，手机会收到通知。
 
 ```sh
 notifier="$HOME/Library/Application Support/T3 Notifier/notifier.py"
-python3 "$notifier" --status     # 查看推送渠道和 LaunchAgent 状态
+python3 "$notifier" --status     # 查看通知开关和 LaunchAgent 状态
+python3 "$notifier" --disable    # 暂停通知（也可用 --off）
+python3 "$notifier" --enable     # 恢复通知（也可用 --on）
+python3 "$notifier" --toggle     # 切换通知开关
 python3 "$notifier" --test       # 发送测试通知
 python3 "$notifier" --setup      # 更换推送渠道或凭证并测试
 python3 "$notifier" --install    # 使用已保存的配置安装并启动 LaunchAgent
 python3 "$notifier" --uninstall  # 停止并移除 LaunchAgent
 ```
+
+通知默认开启，切换开关无需重启 LaunchAgent。暂停会丢弃待发送的通知，并跳过暂停期间的活动。恢复后只提醒新活动。运行 `--test` 前请先开启通知。
 
 LaunchAgent 在你的 macOS 用户登录会话中运行。卸载时会保留本地配置和通知记录。首次运行会记录已有的历史消息，之后只提醒新活动。
 

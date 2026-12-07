@@ -2,8 +2,9 @@
 """Send T3 Code status notifications using only the Python standard library."""
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime
+import fcntl
 import getpass
 import http.client
 import json
@@ -32,7 +33,7 @@ CONFIG = DIRECTORY / "config.json"
 STATE = DIRECTORY / "state.sqlite"
 LABEL = "com.t3code.wechat-notifier"
 PLIST = HOME / f"Library/LaunchAgents/{LABEL}.plist"
-DEFAULTS = {"provider": "pushplus", "token": "", "poll_interval_seconds": 3}
+DEFAULTS = {"provider": "pushplus", "token": "", "poll_interval_seconds": 3, "enabled": True}
 PROVIDERS = ("pushplus", "serverchan", "bark")
 PROJECTION = "orchestration_v2_projection_"
 REQUEST_ITEMS = "type IN ('secret_request', 'link_request')"
@@ -41,6 +42,7 @@ ACTIVE_RUN = "('queued', 'preparing', 'starting', 'running', 'waiting')"
 RECONCILE_SECONDS = 30
 SETTLE_SECONDS = 3
 MAX_AGE = 2 * 60 * 60
+SQLITE_TIMEOUT = 5
 LOG = logging.getLogger("t3-notifier")
 
 COMPLETED = "对话已完成"
@@ -53,6 +55,7 @@ def atomic_write(path, data):
     with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
         pending = Path(temporary.name)
         try:
+            os.fchmod(temporary.fileno(), 0o600)
             temporary.write(data)
             temporary.close()
             os.replace(pending, path)
@@ -76,18 +79,27 @@ def load_config():
     interval = config["poll_interval_seconds"]
     if (config["provider"] not in PROVIDERS
             or not isinstance(config["token"], str)
+            or not isinstance(config["enabled"], bool)
             or not isinstance(interval, (int, float))
             or isinstance(interval, bool) or not math.isfinite(interval) or interval <= 0):
         raise ValueError("Invalid configuration")
     return config
 
 
+@contextmanager
+def notifier_lock():
+    # Serialize config changes with polling and individual HTTP sends.
+    with (DIRECTORY / "notifier.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def readonly(path):
-    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.25)
+    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=SQLITE_TIMEOUT)
 
 
 def open_state(dry_run):
-    state = sqlite3.connect(":memory:" if dry_run else STATE, timeout=2)
+    state = sqlite3.connect(":memory:" if dry_run else STATE, timeout=SQLITE_TIMEOUT)
     try:
         if dry_run and STATE.is_file():
             with closing(readonly(STATE)) as saved:
@@ -101,6 +113,7 @@ def open_state(dry_run):
                 reconciled_at REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS paused (id INTEGER PRIMARY KEY CHECK (id = 1));
             CREATE TABLE IF NOT EXISTS settling (
                 thread_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, ready_at REAL NOT NULL
             );
@@ -225,7 +238,18 @@ def reconcile_thread(state, db, thread_id, now):
     return count
 
 
-def poll(state, source, now):
+def pause_notifications(state):
+    state.execute("INSERT OR IGNORE INTO paused VALUES (1)")
+    state.execute("DELETE FROM queue")
+    state.execute("DELETE FROM settling")
+
+
+def poll(state, source, now, *, enabled=True):
+    if not enabled:
+        # Commit the pause even if the T3 database is temporarily unavailable.
+        with state:
+            pause_notifications(state)
+
     # Read cursor and projections from one WAL snapshot, then release it before HTTP.
     with state, closing(readonly(source)) as db:
         state.execute("BEGIN IMMEDIATE")
@@ -233,14 +257,18 @@ def poll(state, source, now):
         db.execute("BEGIN")
         high = db.execute("SELECT coalesce(max(sequence), 0) FROM orchestration_events").fetchone()[0]
         previous = state.execute("SELECT sequence, reconciled_at FROM scan").fetchone()
-        if previous is None:
+        if previous is None or state.execute("SELECT 1 FROM paused").fetchone():
+            if not enabled and previous is not None and high == previous[0] and now - previous[1] < RECONCILE_SECONDS:
+                return False, 0
             state.executemany("INSERT OR IGNORE INTO seen VALUES (?)", db.execute(f"""
                 SELECT status || ':' || run_id FROM {PROJECTION}runs WHERE status IN ('completed', 'failed')
                 UNION ALL SELECT 'request:' || runtime_request_id FROM {PROJECTION}runtime_requests
                 UNION ALL SELECT 'item:' || turn_item_id FROM {PROJECTION}turn_items WHERE {REQUEST_ITEMS}
             """))
-            state.execute("INSERT INTO scan VALUES (1, ?, ?)", (high, now))
-            return True, 0
+            state.execute("INSERT OR REPLACE INTO scan VALUES (1, ?, ?)", (high, now))
+            if enabled:
+                state.execute("DELETE FROM paused")
+            return previous is None, 0
 
         sequence, last_reconcile = previous
         full_reconcile = high < sequence or now - last_reconcile >= RECONCILE_SECONDS
@@ -347,50 +375,59 @@ def send(provider, token, title, body, *, diagnostics=False):
     return False
 
 
-def deliver(state, config, now):
+def deliver(state, now):
     sent = 0
     # Commit a short lease before HTTP to prevent concurrent invocations from double-sending.
     for _ in range(10):
-        with state:
-            state.execute("BEGIN IMMEDIATE")
-            expired = state.execute("DELETE FROM queue WHERE expires_at <= ?", (now,)).rowcount
-            if expired:
-                LOG.info("Expired %d queued notification(s)", expired)
-            row = state.execute("""
-                SELECT key, title, body, attempts FROM queue WHERE due_at <= ?
-                ORDER BY due_at, rowid LIMIT 1
-            """, (now,)).fetchone()
-            if row is None:
+        with notifier_lock():
+            config = load_config()
+            if not config["enabled"] or not config["token"]:
                 break
-            key, title, body, attempts = row
-            state.execute("UPDATE queue SET due_at = ? WHERE key = ?", (now + 120, key))
-        accepted = send(config["provider"], config["token"], title, body)
-        with state:
-            if accepted:
-                state.execute("DELETE FROM queue WHERE key = ?", (key,))
-                sent += 1
-            else:
-                delay = min(300, 5 * 2 ** min(attempts, 6))
-                state.execute("UPDATE queue SET attempts = ?, due_at = ? WHERE key = ?",
-                              (attempts + 1, now + delay, key))
+            with state:
+                state.execute("BEGIN IMMEDIATE")
+                expired = state.execute("DELETE FROM queue WHERE expires_at <= ?", (now,)).rowcount
+                if expired:
+                    LOG.info("Expired %d queued notification(s)", expired)
+                row = state.execute("""
+                    SELECT key, title, body, attempts FROM queue WHERE due_at <= ?
+                    ORDER BY due_at, rowid LIMIT 1
+                """, (now,)).fetchone()
+                if row is None:
+                    break
+                key, title, body, attempts = row
+                state.execute("UPDATE queue SET due_at = ? WHERE key = ?", (now + 120, key))
+            accepted = send(config["provider"], config["token"], title, body)
+            with state:
+                if accepted:
+                    state.execute("DELETE FROM queue WHERE key = ?", (key,))
+                    sent += 1
+                else:
+                    delay = min(300, 5 * 2 ** min(attempts, 6))
+                    state.execute("UPDATE queue SET attempts = ?, due_at = ? WHERE key = ?",
+                                  (attempts + 1, now + delay, key))
         if not accepted:
             break
     return sent
 
 
 def launchctl(*arguments):
-    return subprocess.run(["/bin/launchctl", *arguments], capture_output=True).returncode
+    return subprocess.run(["/bin/launchctl", *arguments], capture_output=True, text=True)
 
 
 def launch_agent(action):
     domain = f"gui/{os.getuid()}"
     target = f"{domain}/{LABEL}"
-    loaded = launchctl("print", target) == 0
+    service = launchctl("print", target)
+    loaded = service.returncode == 0
     if action == "status":
-        print(f"LaunchAgent {'loaded' if loaded else 'unloaded'}")
+        pid = re.search(r"^\tpid = (\d+)$", service.stdout, re.MULTILINE) if loaded else None
+        status = "loaded" if loaded else "unloaded"
+        if pid:
+            status += f" (PID {pid[1]})"
+        print(f"LaunchAgent {status}")
         return 0
     if action == "uninstall":
-        if loaded and launchctl("bootout", target):
+        if loaded and launchctl("bootout", target).returncode:
             print("Could not unload the LaunchAgent.", file=sys.stderr)
             return 1
         PLIST.unlink(missing_ok=True)
@@ -407,11 +444,11 @@ def launch_agent(action):
         "ThrottleInterval": 10,
     })
     if not loaded or not PLIST.exists() or PLIST.read_bytes() != data:
-        if loaded and launchctl("bootout", target):
+        if loaded and launchctl("bootout", target).returncode:
             print("Could not reload the LaunchAgent.", file=sys.stderr)
             return 1
         atomic_write(PLIST, data)
-        if launchctl("bootstrap", domain, str(PLIST)):
+        if launchctl("bootstrap", domain, str(PLIST)).returncode:
             print("Could not load the LaunchAgent in the current GUI session.", file=sys.stderr)
             return 1
     print("LaunchAgent loaded.")
@@ -419,8 +456,32 @@ def launch_agent(action):
 
 
 def show_status(config):
+    print(f"Enabled: {str(config['enabled']).lower()}")
     print(f"Provider {config['provider']}, token {'set' if config['token'] else 'unset'}")
     return launch_agent("status")
+
+
+def set_enabled(config, action):
+    enabled = not config["enabled"] if action == "toggle" else action == "enable"
+    if not enabled or not config["enabled"]:
+        updated = {**config, "enabled": enabled}
+        with closing(open_state(False)) as state:
+            with state:
+                pause_notifications(state)
+                if not enabled:
+                    save_config(updated)
+            if enabled:
+                # Publish the switch first so the snapshot covers the entire pause.
+                # The marker keeps delivery paused until that baseline commits.
+                save_config(updated)
+                try:
+                    if SOURCE.is_file():
+                        poll(state, SOURCE, time.time())
+                except (OSError, sqlite3.Error, ValueError):
+                    save_config(config)
+                    raise
+    print(f"Enabled: {str(enabled).lower()}")
+    return 0
 
 
 def test_notification(config, dry_run=False):
@@ -428,13 +489,17 @@ def test_notification(config, dry_run=False):
     if dry_run:
         print(title, body, sep="\n")
         return 0
+    if not config["enabled"]:
+        print("Notifications are disabled. Run --enable before sending a test.", file=sys.stderr)
+        return 1
     accepted = send(config["provider"], config["token"], title, body, diagnostics=True)
     print("Provider accepted the test notification." if accepted else "Test notification failed.")
     return 0 if accepted else 1
 
 
 def setup():
-    config = load_config() if CONFIG.exists() else DEFAULTS.copy()
+    with notifier_lock():
+        config = load_config() if CONFIG.exists() else DEFAULTS.copy()
     default = config["provider"] if config["token"] else "bark"
     print("T3 Code Notifier setup")
     try:
@@ -461,14 +526,18 @@ def setup():
         print("Run --setup from an interactive terminal for hidden credential entry.", file=sys.stderr)
         return 1
 
-    updated = {**config, "provider": provider, "token": token}
-    print(f"Sending a test notification through {provider}.")
-    if test_notification(updated):
-        print("Check the credential and network connection, then run --setup again.", file=sys.stderr)
-        return 1
+    with notifier_lock():
+        config = load_config() if CONFIG.exists() else DEFAULTS.copy()
+        updated = {**config, "provider": provider, "token": token}
+        if updated["enabled"]:
+            print(f"Sending a test notification through {provider}.")
+        if test_notification(updated):
+            if updated["enabled"]:
+                print("Check the credential and network connection, then run --setup again.", file=sys.stderr)
+            return 1
+        if updated != config:
+            save_config(updated)
 
-    if updated != config:
-        save_config(updated)
     print("Installing the macOS LaunchAgent.")
     installed = launch_agent("install")
     status = show_status(updated)
@@ -480,66 +549,73 @@ def run(args):
         return launch_agent("uninstall")
     if args.setup:
         return setup()
-    config = load_config()
-    if args.set_provider:
-        if config["provider"] != args.set_provider:
-            config.update(provider=args.set_provider, token="")
-            save_config(config)
-        print(f"Provider set to {config['provider']}.")
-        return 0
     if args.set_token_file is not None:
         if args.set_token_file == "-":
             token = sys.stdin.read(4097).strip()
         else:
             with Path(args.set_token_file).expanduser().open() as file:
                 token = file.read(4097).strip()
-        try:
-            validate_token(config["provider"], token)
-        except ValueError:
-            expected = "a Bark device key or URL" if config["provider"] == "bark" else "a single token"
-            print(f"Expected {expected}.", file=sys.stderr)
+    with notifier_lock():
+        config = load_config()
+        if args.switch:
+            return set_enabled(config, args.switch)
+        if args.set_provider:
+            if config["provider"] != args.set_provider:
+                config.update(provider=args.set_provider, token="")
+                save_config(config)
+            print(f"Provider set to {config['provider']}.")
+            return 0
+        if args.set_token_file is not None:
+            try:
+                validate_token(config["provider"], token)
+            except ValueError:
+                expected = "a Bark device key or URL" if config["provider"] == "bark" else "a single token"
+                print(f"Expected {expected}.", file=sys.stderr)
+                return 1
+            config["token"] = token
+            save_config(config)
+            print("Token saved.")
+            return 0
+        if args.status:
+            return show_status(config)
+        if not args.dry_run and not config["token"] and (config["enabled"] or args.install):
+            print("Run --setup to configure a provider token.", file=sys.stderr)
             return 1
-        config["token"] = token
-        save_config(config)
-        print("Token saved.")
-        return 0
-    if args.status:
-        return show_status(config)
-    if not args.dry_run and not config["token"]:
-        print("Run --setup to configure a provider token.", file=sys.stderr)
-        return 1
-    if args.install:
-        return launch_agent("install")
-    if args.test:
-        return test_notification(config, args.dry_run)
+        if args.install:
+            return launch_agent("install")
+        if args.test:
+            return test_notification(config, args.dry_run)
+        state = open_state(args.dry_run)
 
-    with closing(open_state(args.dry_run)) as state:
-        while True:
-            try:
-                now = time.time()
-                baseline, queued = poll(state, SOURCE, now)
-                if args.dry_run:
-                    print(f"Dry run. {'Initial baseline. ' if baseline else ''}{queued} new notification(s).")
-                    return 0
-                sent = deliver(state, config, now) if config["token"] else 0
-                if baseline or queued or sent or args.once:
-                    summary = f"{'Initial baseline. ' if baseline else ''}{queued} queued, {sent} accepted."
-                    LOG.info(summary)
-                    if args.once:
-                        print(summary)
-                if args.once:
-                    return 0
-            except (OSError, sqlite3.Error, ValueError) as error:
-                LOG.warning("Poll failed (%s)", type(error).__name__)
-                if args.once or args.dry_run:
-                    print("Could not read or reconcile the T3 database.", file=sys.stderr)
-                    return 1
-            time.sleep(config["poll_interval_seconds"])
-            try:
+    with closing(state):
+        return monitor(state, args, config["poll_interval_seconds"])
+
+
+def monitor(state, args, interval):
+    while True:
+        try:
+            with notifier_lock():
                 config = load_config()
-            except (OSError, ValueError, OverflowError):
-                LOG.warning("Could not reload configuration")
-                config = {**config, "token": ""}
+                interval = config["poll_interval_seconds"]
+                now = time.time()
+                baseline, queued = poll(state, SOURCE, now, enabled=config["enabled"])
+            if args.dry_run:
+                print(f"Dry run. {'Initial baseline. ' if baseline else ''}{queued} new notification(s).")
+                return 0
+            sent = deliver(state, now) if config["enabled"] and config["token"] else 0
+            if baseline or queued or sent or args.once:
+                summary = f"{'Initial baseline. ' if baseline else ''}{queued} queued, {sent} accepted."
+                LOG.info(summary)
+                if args.once:
+                    print(summary)
+            if args.once:
+                return 0
+        except (OSError, sqlite3.Error, ValueError, OverflowError) as error:
+            LOG.warning("Poll failed (%s)", type(error).__name__)
+            if args.once or args.dry_run:
+                print("Could not read configuration or reconcile the T3 database.", file=sys.stderr)
+                return 1
+        time.sleep(interval)
 
 
 def main():
@@ -552,15 +628,21 @@ def main():
         ("test", "send a test notification"),
         ("install", "install and start the macOS LaunchAgent"),
         ("uninstall", "remove the macOS LaunchAgent"),
-        ("status", "show the provider and LaunchAgent status"),
+        ("status", "show whether notifications are enabled, the provider, and LaunchAgent status"),
     ):
         actions.add_argument("--" + action, action="store_true", help=help_text)
+    actions.add_argument("--enable", "--on", dest="switch", action="store_const", const="enable",
+                         help="enable notifications for new events")
+    actions.add_argument("--disable", "--off", dest="switch", action="store_const", const="disable",
+                         help="skip notifications until enabled again")
+    actions.add_argument("--toggle", dest="switch", action="store_const", const="toggle",
+                         help="switch notifications on or off")
     actions.add_argument("--set-provider", choices=PROVIDERS, help="select a provider without interactive setup")
     actions.add_argument("--set-token-file", metavar="FILE", help="read a token from FILE or - for stdin")
     parser.add_argument("--dry-run", action="store_true", help="preview one poll or a test without sending")
     args = parser.parse_args()
     if args.dry_run and (args.run or args.install or args.uninstall or args.setup
-                         or args.status or args.set_provider or args.set_token_file is not None):
+                         or args.status or args.switch or args.set_provider or args.set_token_file is not None):
         parser.error("--dry-run can be used with --once or --test")
     if not any(vars(args).values()):
         parser.error("choose an action")

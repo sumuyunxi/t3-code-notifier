@@ -43,12 +43,17 @@ The notifier is a single Python file with zero third-party dependencies.
 
 ```sh
 notifier="$HOME/Library/Application Support/T3 Notifier/notifier.py"
-python3 "$notifier" --status     # Show the configured provider and LaunchAgent status
+python3 "$notifier" --status     # Show whether alerts are enabled and the LaunchAgent status
+python3 "$notifier" --disable    # Pause alerts (alias --off)
+python3 "$notifier" --enable     # Resume alerts (alias --on)
+python3 "$notifier" --toggle     # Switch alerts on or off
 python3 "$notifier" --test       # Send a test alert
 python3 "$notifier" --setup      # Change provider or credential and test it
 python3 "$notifier" --install    # Install and start the LaunchAgent with the saved config
 python3 "$notifier" --uninstall  # Stop and remove the LaunchAgent
 ```
+
+Alerts are enabled by default. The switch takes effect without restarting the LaunchAgent. Pausing drops pending alerts and skips activity during the pause. Resuming alerts only on new activity. Enable alerts before running `--test`.
 
 The LaunchAgent runs in your macOS login session. Uninstalling it keeps your configuration and notification history on disk. The first run records existing history so it can alert on new activity.
 

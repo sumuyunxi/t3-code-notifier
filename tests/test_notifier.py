@@ -29,7 +29,12 @@ class ProjectionTest(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.source = Path(self.directory.name) / "t3 state.sqlite"
+        directory = Path(self.directory.name)
+        self.source = directory / "t3 state.sqlite"
+        paths = patch.multiple(n, DIRECTORY=directory, CONFIG=directory / "config.json",
+                               SOURCE=self.source, STATE=directory / "notifier-state.sqlite")
+        paths.start()
+        self.addCleanup(paths.stop)
         self.db = sqlite3.connect(self.source)
         self.addCleanup(self.db.close)
         self.db.executescript(f"""
@@ -53,8 +58,7 @@ class ProjectionTest(unittest.TestCase):
           );
           CREATE TABLE orchestration_v2_effect_outbox (thread_id, effect_type, status);
         """)
-        with patch.object(n, "STATE", self.source.with_name("notifier-state.sqlite")):
-            self.state = n.open_state(True)
+        self.state = n.open_state(False)
         self.addCleanup(self.state.close)
 
     def thread(self, thread_id, **metadata):
@@ -89,6 +93,120 @@ class ProjectionTest(unittest.TestCase):
 
     def queued(self):
         return self.state.execute("SELECT key, title, body FROM queue ORDER BY key").fetchall()
+
+    def cli(self, *args):
+        with patch.object(n.sys, "argv", ["notifier.py", *args]), patch.object(n.os, "umask"), \
+                patch.object(n, "RotatingFileHandler"), patch.object(n, "LOG"), redirect_stdout(StringIO()):
+            return n.main()
+
+    def notification_events(self, label):
+        self.thread(label)
+        self.run_row(label, "failed", f"{label}-failure")
+        self.run_row(label, "completed", label, ordinal=2)
+        self.request(label, f"{label}-approval", "permission")
+        self.request(label, f"{label}-input", "user_input")
+        self.item(label, f"{label}-secret", "secret_request", "waiting")
+        self.db.commit()
+        return {f"failed:{label}-failure", f"completed:{label}", f"request:{label}-approval",
+                f"request:{label}-input", f"item:{label}-secret"}
+
+    def test_resume_skips_all_event_kinds_when_daemon_missed_pause(self):
+        n.save_config({**n.DEFAULTS, "token": "fake-key"})
+        self.poll(100)
+        with patch.object(n, "send", return_value=True) as send:
+            self.assertEqual(self.cli("--off"), 0)
+            skipped = self.notification_events("paused")
+            self.assertEqual(self.cli("--on"), 0)
+            self.assertEqual(self.cli("--once"), 0)
+            send.assert_not_called()
+            self.assertEqual(self.queued(), [])
+            self.assertEqual({row[0] for row in self.state.execute("SELECT key FROM seen")}, skipped)
+
+            fresh = self.notification_events("fresh")
+            now = self.state.execute("SELECT reconciled_at FROM scan").fetchone()[0] + 1
+            self.assertEqual(self.poll(now), (False, 4))
+            self.assertEqual(self.poll(now + n.SETTLE_SECONDS), (False, 1))
+            self.assertEqual({row[0] for row in self.queued()}, fresh)
+            self.assertEqual(n.deliver(self.state, now + n.SETTLE_SECONDS), 5)
+            self.assertEqual(send.call_count, 5)
+            self.assertEqual(self.queued(), [])
+
+    def test_running_daemon_reloads_config_and_baselines_both_transitions(self):
+        config = {**n.DEFAULTS, "token": "fake-key"}
+        n.save_config(config)
+        clock = 100
+
+        def after_poll(interval):
+            nonlocal clock
+            self.assertEqual(self.queued(), [])
+            if clock < 109:
+                send.assert_not_called()
+            if clock == 100:
+                n.save_config({**config, "enabled": False})
+                self.notification_events("paused")
+            elif clock == 103:
+                self.assertEqual(self.state.execute("SELECT sequence FROM scan").fetchone(), (6,))
+                self.assertEqual(self.state.execute("SELECT count(*) FROM seen").fetchone(), (5,))
+                self.notification_events("between-polls")
+                n.save_config(config)
+            elif clock == 106:
+                self.assertEqual(self.state.execute("SELECT count(*) FROM seen").fetchone(), (10,))
+                self.notification_events("fresh")
+            elif clock == 109:
+                self.assertEqual(send.call_count, 4)
+            else:
+                self.assertEqual(send.call_count, 5)
+                self.assertTrue(all(args[2].endswith(" - fresh") for args, _ in send.call_args_list))
+                raise KeyboardInterrupt
+            clock += interval
+
+        with patch.object(n, "send", return_value=True) as send, \
+                patch.object(n.time, "time", side_effect=lambda: clock), \
+                patch.object(n.time, "sleep", side_effect=after_poll):
+            self.assertEqual(self.cli("--run"), 130)
+
+    def test_disable_cancels_retry_and_debounced_completion(self):
+        n.save_config({**n.DEFAULTS, "token": "fake-key"})
+        self.poll(100)
+        self.thread("main")
+        self.run_row("main", "failed", "retry")
+        self.run_row("main", "completed", "settling", ordinal=2)
+        self.assertEqual(self.poll(101), (False, 1))
+        with patch.object(n, "send", return_value=False) as send:
+            self.assertEqual(n.deliver(self.state, 101), 0)
+            self.assertEqual(self.state.execute("SELECT attempts FROM queue").fetchone(), (1,))
+            self.assertEqual(self.state.execute("SELECT run_id FROM settling").fetchone(), ("settling",))
+            send.reset_mock()
+
+            self.assertEqual(self.cli("--disable"), 0)
+            self.assertEqual(self.queued(), [])
+            self.assertIsNone(self.state.execute("SELECT 1 FROM settling").fetchone())
+            self.assertEqual(n.deliver(self.state, 106), 0)
+            self.assertEqual(self.cli("--once"), 0)
+            self.assertEqual(self.cli("--enable"), 0)
+            self.event("main", "run.updated")
+            self.db.commit()
+            self.assertEqual(self.cli("--once"), 0)
+            self.assertEqual(self.queued(), [])
+            self.assertIsNone(self.state.execute("SELECT 1 FROM settling").fetchone())
+            send.assert_not_called()
+
+    def test_failed_resume_keeps_switch_off_until_baseline_succeeds(self):
+        bad_source = self.source.with_name("invalid.sqlite")
+        bad_source.write_bytes(b"invalid SQLite data")
+        n.save_config({**n.DEFAULTS, "token": "fake-key"})
+        self.poll(100)
+        self.assertEqual(self.cli("--disable"), 0)
+        skipped = self.notification_events("paused")
+        with patch.object(n, "SOURCE", bad_source), redirect_stderr(StringIO()):
+            self.assertEqual(self.cli("--enable"), 1)
+        self.assertFalse(n.load_config()["enabled"])
+        self.assertEqual(self.state.execute("SELECT id FROM paused").fetchone(), (1,))
+
+        self.assertEqual(self.cli("--enable"), 0)
+        self.assertTrue(n.load_config()["enabled"])
+        self.assertEqual({row[0] for row in self.state.execute("SELECT key FROM seen")}, skipped)
+        self.assertEqual(self.queued(), [])
 
     def test_live_wal_source_is_read_only(self):
         with closing(n.readonly(self.source)) as db:
@@ -252,9 +370,10 @@ class DeliveryTest(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        state = patch.object(n, "STATE", Path(directory.name) / "state.sqlite")
-        state.start()
-        self.addCleanup(state.stop)
+        path = Path(directory.name)
+        paths = patch.multiple(n, DIRECTORY=path, CONFIG=path / "config.json", STATE=path / "state.sqlite")
+        paths.start()
+        self.addCleanup(paths.stop)
         self.requests = []
         self.responses = []
         self.urls = []
@@ -343,7 +462,7 @@ class DeliveryTest(unittest.TestCase):
     def test_bark_retries_until_http_and_response_code_are_200(self):
         key = "fake-bark-private-key"
         token = f"https://custom.example.com/{key}/示例"
-        config = {"provider": "bark", "token": token}
+        n.save_config({"provider": "bark", "token": token})
         self.responses.extend([
             (503, {"message": token}),
             (201, {"code": 200}),
@@ -356,12 +475,12 @@ class DeliveryTest(unittest.TestCase):
                 n.enqueue(state, "run:bark-retry", n.FAILED, "重试", WHEN, 100)
             schedule = ((100, 105), (105, 115), (115, 135), (135, 175))
             for attempts, (now, due_at) in enumerate(schedule, 1):
-                self.assertEqual(n.deliver(state, config, now), 0)
+                self.assertEqual(n.deliver(state, now), 0)
                 self.assertEqual(state.execute("SELECT attempts, due_at FROM queue").fetchall(),
                                  [(attempts, due_at)])
-                self.assertEqual(n.deliver(state, config, due_at - 1), 0)
+                self.assertEqual(n.deliver(state, due_at - 1), 0)
                 self.assertEqual(len(self.requests), attempts)
-            self.assertEqual(n.deliver(state, config, 175), 1)
+            self.assertEqual(n.deliver(state, 175), 1)
             self.assertEqual(state.execute("SELECT * FROM queue").fetchall(), [])
             self.assertEqual(len(self.requests), 5)
 
@@ -381,17 +500,18 @@ class DeliveryTest(unittest.TestCase):
 
     def test_retry_backoff_acceptance_expiry_and_log_redaction(self):
         config = {"provider": "serverchan", "token": "SCTFakePrivateKey"}
+        n.save_config(config)
         with closing(n.open_state(True)) as state, self.assertLogs(n.LOG, level="INFO") as logs:
             with state:
                 n.enqueue(state, "run:retry", n.FAILED, "重试", WHEN, 100)
                 n.enqueue(state, "run:stale", n.FAILED, "过期", WHEN, 1 - n.MAX_AGE)
             self.responses.extend([(503, {}), (200, {"code": 1, "message": config["token"]}), (200, {"code": 0})])
-            self.assertEqual(n.deliver(state, config, 100), 0)
+            self.assertEqual(n.deliver(state, 100), 0)
             self.assertEqual(state.execute("SELECT attempts, due_at FROM queue").fetchall(), [(1, 105)])
-            self.assertEqual(n.deliver(state, config, 104), 0)
-            self.assertEqual(n.deliver(state, config, 105), 0)
+            self.assertEqual(n.deliver(state, 104), 0)
+            self.assertEqual(n.deliver(state, 105), 0)
             self.assertEqual(state.execute("SELECT attempts, due_at FROM queue").fetchall(), [(2, 115)])
-            self.assertEqual(n.deliver(state, config, 115), 1)
+            self.assertEqual(n.deliver(state, 115), 1)
             self.assertEqual(state.execute("SELECT * FROM queue").fetchall(), [])
             self.assertEqual(len(self.requests), 3)
             self.assertNotIn(config["token"], "\n".join(logs.output))
@@ -409,6 +529,52 @@ class DeliveryTest(unittest.TestCase):
 
 
 class FilesTest(unittest.TestCase):
+    def test_switch_commands_preserve_legacy_config_and_status_reports_pid(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            legacy = {"provider": "bark", "token": "fake-key", "poll_interval_seconds": 5,
+                      "custom": "keep"}
+            service = subprocess.CompletedProcess([], 0, "\tstate = running\n\tpid = 1234\n")
+            with patch.multiple(n, DIRECTORY=path, CONFIG=path / "config.json", STATE=path / "state.sqlite",
+                                SOURCE=path / "absent.sqlite", LOG=Mock(), RotatingFileHandler=Mock()), \
+                    patch.object(n.os, "umask"), patch.object(n, "launchctl", return_value=service), \
+                    patch.object(n, "send") as send:
+                n.save_config(legacy)
+                self.assertTrue(n.load_config()["enabled"])
+
+                def invoke(flag):
+                    output = StringIO()
+                    with patch.object(n.sys, "argv", ["notifier.py", flag]), redirect_stdout(output):
+                        self.assertEqual(n.main(), 0)
+                    self.assertNotIn(legacy["token"], output.getvalue())
+                    return output.getvalue()
+
+                self.assertIn("Enabled: true", invoke("--status"))
+                self.assertEqual(json.loads(n.CONFIG.read_text()), legacy)
+                for flag, expected in (("--disable", False), ("--enable", True), ("--off", False),
+                                       ("--on", True), ("--toggle", False), ("--toggle", True)):
+                    with self.subTest(flag=flag, enabled=expected):
+                        status = f"Enabled: {str(expected).lower()}"
+                        self.assertIn(status, invoke(flag))
+                        self.assertEqual(json.loads(n.CONFIG.read_text()), {**legacy, "enabled": expected})
+                        self.assertEqual(n.CONFIG.stat().st_mode & 0o777, 0o600)
+                        result = invoke("--status")
+                        self.assertIn(status, result)
+                        self.assertIn("LaunchAgent loaded (PID 1234)", result)
+                send.assert_not_called()
+
+    def test_disabled_config_blocks_test_push(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            with patch.multiple(n, DIRECTORY=path, CONFIG=path / "config.json", LOG=Mock(),
+                                RotatingFileHandler=Mock()), patch.object(n.os, "umask"), \
+                    patch.object(n.sys, "argv", ["notifier.py", "--test"]), \
+                    patch.object(n, "send") as send, redirect_stderr(StringIO()) as stderr:
+                n.save_config({**n.DEFAULTS, "enabled": False, "token": "fake-key"})
+                self.assertEqual(n.main(), 1)
+                self.assertIn("Notifications are disabled", stderr.getvalue())
+                send.assert_not_called()
+
     def test_cli_selects_bark_and_saves_copied_token(self):
         token = "https://api.day.app/fake-bark-key/这里改成你自己的 推送内容"
         with TemporaryDirectory() as directory:
@@ -435,7 +601,8 @@ class FilesTest(unittest.TestCase):
             with patch.multiple(n, CONFIG=config, DIRECTORY=path, PLIST=plist):
                 self.assertEqual(n.load_config(), n.DEFAULTS)
                 self.assertEqual(config.stat().st_mode & 0o777, 0o600)
-                with patch.object(n, "launchctl", side_effect=[1, 0, 0, 0]) as launch, redirect_stdout(StringIO()):
+                results = [subprocess.CompletedProcess([], code, "") for code in (1, 0, 0, 0)]
+                with patch.object(n, "launchctl", side_effect=results) as launch, redirect_stdout(StringIO()):
                     self.assertEqual(n.launch_agent("install"), 0)
                     agent = plistlib.loads(plist.read_bytes())
                     self.assertTrue(agent["RunAtLoad"])
@@ -460,12 +627,13 @@ class SetupTest(unittest.TestCase):
 
     def run_setup(self, stdin, credentials, *, response=None, error=None, launch_results=()):
         self.stdout, self.stderr = StringIO(), StringIO()
+        results = [subprocess.CompletedProcess([], code, "") for code in launch_results]
         with patch.object(n.sys, "argv", ["notifier.py", "--setup"]), \
                 patch.object(n.sys, "stdin", StringIO(stdin)), \
                 patch.object(n.os, "umask"), \
                 patch.object(n.getpass, "getpass", side_effect=credentials) as hidden, \
                 patch.object(n, "build_opener") as opener, \
-                patch.object(n, "launchctl", side_effect=launch_results) as launch, \
+                patch.object(n, "launchctl", side_effect=results) as launch, \
                 redirect_stdout(self.stdout), redirect_stderr(self.stderr):
             self.hidden, self.launch = hidden, launch
             self.request = opener.return_value.open

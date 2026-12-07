@@ -1,5 +1,6 @@
 {
   "provider": "bark",
   "token": "",
-  "poll_interval_seconds": 3
+  "poll_interval_seconds": 3,
+  "enabled": true
 }
